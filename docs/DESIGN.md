@@ -93,6 +93,14 @@ metrics are reconciled so mixed-script messages do not jump.
 Test the type ramp with real Devanagari and Gurmukhi text from the start. Indic scripts have
 taller line boxes than Latin, and a card sized against English will clip.
 
+**Known gap:** the design canvas currently carries Devanagari only. **Gurmukhi and Tamil faces
+are still missing**, along with the vertical-metric reconciliation that stops mixed-script
+messages jumping. That is real milestone-1 work, not a later polish task.
+
+**Do not subset the Indic fonts.** Naive subsetting strips the `GSUB`/`GPOS` tables and destroys
+shaping — the text renders as wrong glyphs, not as missing ones. Ship the full faces, loaded per
+script via `unicode-range` on web.
+
 ---
 
 ## 5. Colour
@@ -220,15 +228,38 @@ edge case.
 design system must therefore live as **tokens plus a strict written spec**:
 
 ```
-shared/design/          ← KMP, single source of truth, read by Compose and SwiftUI
-  colour     light + dark, authored separately
+shared/design/*.json    ← AUTHORED. The only hand-edited design artefact.
+  colour     light {} and dark {} as SIBLINGS with identical key sets
   type       scale, weights, measure, leading — validated with Indic text
-  spacing    one scale
-  radius     one scale
-  elevation  card only
-  motion     durations and spring curves
+  spacing · radius · elevation
+  motion     {mass, stiffness, dampingRatio} — physics, not per-platform units
   ceremony   intensity per occasion
+  contrast-pairs   which fg/bg pairs must pass AA, per mode
+        │
+   generated at build time (Kotlin, no Node in the Android path)
+        ├─► shared/.../design/generated/Tokens.kt      committed
+        └─► web/src/lib/styles/tokens.generated.css    committed
 ```
+
+**The directory is exactly where this section always put it; only the format is JSON.** The web
+app cannot read Kotlin, so tokens are authored language-neutrally and generated to both.
+
+**Three gates that fail the build**, because a design system that degrades quietly is worse than
+none:
+
+1. **Light/dark key parity.** A key present in one mode and not the other fails the build. There
+   is no inheritance and no fallback mode.
+2. **No colour maths in the generator — at all.** No `lighten()`, `darken()`, `mix()`. It is
+   deliberately absent so it cannot be reached for. §5.1 says dark is authored; this enforces it.
+3. **WCAG AA contrast.** §5.2 warns this palette fails silently. Compute it at generation time
+   and fail below 4.5:1. This is the highest value-per-line code in the whole system.
+
+**Motion is authored once as physics** — `{mass, stiffness, dampingRatio}` — and emitted three
+ways: Compose `spring()`, Svelte's `Spring` (a *different* normalised parameterisation — convert
+it, never eyeball it), and a fitted CSS bezier for non-ceremony transitions only.
+
+**Line-height emits as a multiplier, never a fixed dp or px** — a fixed value clips Devanagari
+and Gurmukhi line boxes.
 
 Design accordingly: **fewer, simpler components, specified precisely enough that two
 implementations do not drift.** Every component needs a written spec, not just a mockup —

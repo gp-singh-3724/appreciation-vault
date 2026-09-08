@@ -169,6 +169,13 @@ Commercially it is also correct: the vault is the retained asset and the growth 
 self-care subscriptions convert badly anyway. The money is at the gift moment, which is a moment
 people already spend money at. **One-off, priced like a nice card, not a subscription.**
 
+**Corrected 2026-09-08 — payment gates *scheduling*, not firing.** The earlier wording put the
+charge "at the point of sending the reveal." If the reveal job checks `paid` when it fires, then
+a card that expires between scheduling and the birthday produces a recipient who did nothing
+wrong receiving nothing on their birthday — at a moment nobody can go back and fix. Take payment
+as a precondition of scheduling; once scheduled, **the reveal fires unconditionally.** A refund
+is recoverable; a missed birthday is not.
+
 ---
 
 ## 4. v1 scope
@@ -275,6 +282,13 @@ defensible privacy position and it is still far ahead of the category.
 
 The plan is to revisit E2EE at Stage 3, when clinicians start asking — by which point recovery
 can be solved properly with an escrowed key rather than a warning dialog nobody reads.
+
+**Corrected 2026-09-08 — recovery is not the hard blocker.** Moderation is. `FEATURES.md` §4.6
+makes organizer moderation of every message a v1 non-negotiable, and true E2EE makes server-side
+moderation impossible. So E2EE at Stage 3 forces a choice that must be written down now, because
+it constrains the client architecture far more than key escrow does: either **move moderation
+onto the organizer's device**, or **apply E2EE only to items after reveal**, leaving pre-reveal
+items server-readable.
 
 **If you disagree, this is the decision to overturn now**, because it is the one that is genuinely
 expensive to reverse later.

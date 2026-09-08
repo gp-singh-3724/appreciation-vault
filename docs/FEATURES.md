@@ -89,61 +89,126 @@ estrangement and bereavement survivable rather than cruel (`IDEA.md` §6.2).
 
 Sketch, not a schema. The named fields are the load-bearing ones.
 
+**Corrected 2026-09-08** after a design pass found ten errors in the first draft. The
+corrections are marked and explained in §3.1 — several are the difference between a working
+product and a silent data-loss bug.
+
 ```
 Person
   id, display_name
+  timezone                    ← REQUIRED. Reveals fire in the recipient's local time
+  locale
   may exist with no account — a contributor who never signed up is still a Person
 
 Vault
   id, owner_person_id, surfacing_prefs
+  change_clock                ← the monotonic stamp source (TECH.md §5.1)
+  sync_epoch                  ← bump forces every client to full-resync
+  purged_before               ← tombstones older than this are gone
 
 Item                          ← the atom
   id, vault_id
   type            : appreciation | note | photo | saved_message | audio | video | milestone
   author_person_id
-  authored_by_owner : bool    ← the single most important flag in the schema
-  body_text, media_refs[]
+  authored_by_owner : bool    ← the single most important flag in the schema. STORED
   provenance      : collected | direct | imported | self
+  body            : {what_happened, why_it_mattered}   ← STRUCTURED, inside the envelope
+  body_lang                   ← en | hi | pa | ta …
   collection_id   : nullable  ← an item need NOT belong to a collection (P1)
-  prompt_id       : nullable  ← which anchor produced it; needed to evaluate prompt quality
+  prompt_id       : NOT NULL  ← which anchor produced it; sentinels for self-authored items
+  prompt_version
   created_at                  ← when it was written
   event_date      : nullable  ← when the remembered thing happened. Different, and it matters
+  event_date_precision : day | month | year | unknown
+
+  ── three separate states, three different actors ──
+  visibility        : normal | archived | hidden   ← the OWNER decides
+  moderation_state  : pending | approved | rejected | auto_held   ← the ORGANIZER decides
+  revealed_at       : nullable                     ← the CLOCK decides
 
 Consent            (on Item)  ← (P3)
   surfaceable_unprompted : bool
   printable              : bool
-  author_revocable       : bool
-  visibility             : normal | archived | hidden
+  author_revocable       : bool   ← needs a receipt token to mean anything (§3.1)
+
+MediaObject                   ← a table, not an array on Item
+  id, vault_id, r2_key, content_hash, byte_size, mime, dimensions
+  state : pending | uploaded | missing | quarantined
+  wrapped_object_key, key_version
+  purge_after                 ← R2 grace period so in-flight signed URLs do not 404
+ItemMedia
+  item_id, media_id, ordinal
 
 Relationship
   vault_id, person_id
-  kind        : contributor | trusted | blocked
+  kind        : contributor | trusted            ← blocked is NOT a kind
   state       : active | archived | deceased | blocked
   permissions[]               ← empty in v1; the trusted circle fills this at Stage 2
+  surfaceable_unprompted_default   ← per-person, for bereavement and estrangement
 
 Collection
-  id, organizer_person_id, recipient_person_id
-  occasion, deadline, reveal_at, paid, moderation_state
+  id, organizer_person_id, recipient_person_id, recipient_vault_id
+  occasion, deadline_at
+  reveal_local_date, reveal_local_time, reveal_timezone   ← the INTENT
+  reveal_at                   ← DERIVED from the above, recomputed nightly
+  state : draft | collecting | moderating | scheduled | revealed | cancelled
+  paid, currency, payment_provider, payment_ref
+
+CollectionLink
+  collection_id, token_hash   ← the secret itself is never stored
+  expires_at, revoked_at, max_submissions, submission_count
 
 SurfacingRule
   vault_id, channel : widget | notification | in_app
   filter            : types[], people[], date_ranges[]
-  weight_by_type              ← keeps self-authored from crowding out others' words (§1.1)
-  quiet_hours, blackout_dates ← e.g. never surface anything on a death anniversary
+  weights           : by (authored_by_owner, type) — not by type alone (§3.1)
+  quiet_hours
+  blackout_dates    : recurrence-aware — annual | once | annual_window
 
 SurfacingEvent
   what was shown, when, through which channel, and what the owner did next
-  needed for rotation, and it is the raw material for the Stage 3 evidence base
+  item_id only — never any message content, not even here
+  client_event_id             ← written offline, so pushes must be replay-safe
+
+ScheduledJob
+  job_type, dedupe_key, run_at, not_after, state, attempts, payload (IDs only)
 ```
 
-Three details worth defending:
+### 3.1 Details worth defending, and the ten corrections
 
-- **`authored_by_owner` is not derivable** from `author_person_id == owner`. Imports and
-  saved screenshots are authored by someone else but added by the owner. Store it explicitly.
+**The three that were right the first time:**
+
+- **`authored_by_owner` is not derivable** from `author_person_id == owner`. Imports and saved
+  screenshots are authored by someone else but added by the owner. Store it explicitly.
 - **`event_date` separate from `created_at`.** "A moment I still think about" has a *when*, and
   it is not the day it was typed. This powers anniversary-aware surfacing later.
 - **`prompt_id` on every item.** Without it you can never tell which prompts produce messages
   that land, which is the highest-leverage thing you will ever learn about this product.
+
+**What was wrong:**
+
+- **`visibility` collapsed three actors into one enum.** Whether a message is *acceptable* is the
+  organizer's call, whether the *moment has arrived* is the clock's, and whether the owner *wants
+  to see it* is the owner's. One column means the reveal job writes the column the owner writes —
+  so a stale offline device could un-hide a blocked ex's message, or fire a reveal early. Three
+  columns. And moderation belongs on the **item**, because §4.6 moderates *every message*.
+- **`prompt_id` was nullable here and required three paragraphs below.** `NOT NULL`, with
+  sentinels (`self.photo`, `import.screenshot`, …). Nullable means the Stage-2 themes `GROUP BY`
+  silently drops every self-authored item.
+- **`blocked` appeared in both `kind` and `state`.** Two columns that can disagree about the most
+  safety-critical fact in the model, and the drift is silent. Blocked is a state.
+- **`weight_by_type` cannot express §1.1's own goal.** A friend's `note` and the owner's note to
+  self are the same type and must not weigh the same. Weight over `(authored_by_owner, type)`.
+- **`blackout_dates` as a flat list fails in year two.** A death anniversary is annual; a plain
+  date list protects the first one and then fails on precisely the day the feature exists for.
+- **`media_refs[]` cannot carry** a foreign key, upload state, byte size, content hash or key
+  version — all of which the R2 flow needs. It is a table.
+- **`body_text` as one field loses the two-field scaffold** that `PROMPTS.md` §2 forces and that
+  the one-at-a-time reader and the printed book both need. Structured JSON inside the envelope.
+- **`reveal_at` as an instant fires on the wrong local day** when tzdata changes. Store intent.
+- **`Person` had no timezone**, which the reveal scheduler requires.
+- **`author_revocable` had no mechanism.** A contributor has no account and no way back in, so
+  the flag was decorative. It needs a receipt token issued at submit time.
 
 ---
 
