@@ -1,0 +1,22 @@
+{
+  "artboards": [
+    { "file": "Main.dc.html",       "title": "Reveal — the ceremony", "x": 0,    "y": 0,   "w": 390, "h": 844, "is_interactive": true },
+    { "file": "Reader.dc.html",     "title": "Reader — one at a time", "x": 470,  "y": 0,   "w": 390, "h": 844 },
+    { "file": "Empty.dc.html",      "title": "Empty state — seeding",  "x": 940,  "y": 0,   "w": 390, "h": 844 },
+    { "file": "Moment.dc.html",     "title": "The moment of need",     "x": 1410, "y": 0,   "w": 390, "h": 844 },
+    { "file": "Contribute.dc.html", "title": "Contributor form (web)", "x": 0,    "y": 984, "w": 390, "h": 844 },
+    { "file": "AddYourOwn.dc.html", "title": "Add your own",           "x": 470,  "y": 984, "w": 390, "h": 844 },
+    { "file": "Widget.dc.html",     "title": "Widget",                 "x": 940,  "y": 984, "w": 390, "h": 520 }
+  ],
+  "annotations": [
+    { "id": "note-motion", "x": 0,    "y": -150, "w": 380,
+      "text": "Weight comes from motion, not texture.\nThe card reads as an object because it moves like one — momentum and settling. No paper grain, no noise overlays. Texture dates in three years; physics doesn't.\n\nTap the reveal artboard to advance the stack." },
+    { "id": "note-dark", "x": 940,  "y": -150, "w": 380,
+      "text": "Dark is the primary mode, not a variant — this app's most important hour is 2–4am. It is authored, never inverted: inverting a warm palette gives cold dark.\n\nThe contributor form is the one light surface, because it opens from WhatsApp in daylight." },
+    { "id": "note-constitution", "x": 1410, "y": 984, "w": 380,
+      "text": "Never built: counters, streaks, badges, red dots, re-engagement nudges, a feed.\n\nA number turns love into a score. There is no \"6 appreciations\" anywhere in this canvas — the moment-of-need screen says \"six people have written for you\" in words, which is a fact about people, not a score." },
+    { "id": "note-scaling", "x": 940,  "y": 1560, "w": 380,
+      "text": "Every card here is content-sized, never fixed-height. At 200% text scaling a fixed card clips — and contributors skew old, so large type is a core case.\n\nType: Source Serif 4 for message bodies, paired with Noto Serif Devanagari (see the third reveal card). Indic coverage is a day-one requirement, not a Stage 2 retrofit." }
+  ],
+  "launch": { "view": "canvas" }
+}

@@ -1,0 +1,176 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Instrument+Sans:wght@400;500&family=Noto+Serif+Devanagari:wght@400&display=swap">
+  <style>
+    body { margin:0; background:#14110E; }
+    * { box-sizing:border-box; }
+    a { color:#D89B4A; } a:hover { color:#E8B36A; }
+    .screen { width:390px; height:844px; background:#14110E; color:#F0E8DC;
+      font-family:'Instrument Sans', system-ui, sans-serif; position:relative;
+      display:flex; flex-direction:column; overflow:hidden; cursor:pointer;
+      -webkit-font-smoothing:antialiased; }
+    .card { position:absolute; left:0; top:0; width:308px;
+      background:#221D17; border:1px solid #362E24; border-radius:18px;
+      box-shadow:0 1px 2px rgba(0,0,0,.55), 0 18px 40px -16px rgba(0,0,0,.85),
+        inset 0 1px 0 rgba(255,255,255,.045);
+      transition:transform 560ms cubic-bezier(.19,.87,.26,1), opacity 400ms ease;
+      overflow:hidden; }
+    .photo { height:150px; background:
+      linear-gradient(150deg,#3D3226 0%,#4A3B2A 42%,#2C251D 100%); }
+    .body { padding:22px 22px 20px; }
+    .msg { font-family:'Source Serif 4', Georgia, serif; font-size:19px;
+      line-height:1.56; color:#F0E8DC; margin:0; text-wrap:pretty; }
+    .msg.deva { font-family:'Noto Serif Devanagari','Source Serif 4',serif;
+      font-size:18px; line-height:1.72; }
+    .attr { margin-top:20px; font-size:14px; color:#B0A392; }
+    .attr .d { color:#968A7A; font-size:13px; margin-top:2px; }
+  </style>
+</helmet>
+
+<div class="screen" onClick="{{ advance }}">
+
+  <div style="padding:44px 34px 0; display:flex; flex-direction:column; gap:6px">
+    <div style="font-size:12px; letter-spacing:.11em; text-transform:uppercase; color:#968A7A">
+      Ananya · 14 March
+    </div>
+  </div>
+
+  <div style="flex-grow:1; position:relative; margin:26px 41px 0">
+
+    <sc-if value="{{ sealed }}" hint-placeholder-val="{{ true }}">
+      <div style="position:absolute; inset:0; display:flex; align-items:flex-start; justify-content:center; padding-top:96px">
+        <div style="position:relative; width:308px; height:250px">
+          <div class="card" style="height:240px; transform:translateY(16px) rotate(1.6deg) scale(.95); opacity:.4"></div>
+          <div class="card" style="height:240px; transform:translateY(8px) rotate(-1deg) scale(.975); opacity:.7"></div>
+          <div class="card" style="height:240px; transform:translateY(0)">
+            <div class="photo" style="height:120px"></div>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ opened }}" hint-placeholder-val="{{ true }}">
+      <div style="position:absolute; inset:0; display:flex; align-items:flex-start; justify-content:center; padding-top:56px">
+        <div style="position:relative; width:308px; height:430px">
+          <sc-for list="{{ cards }}" as="c" hint-placeholder-count="3">
+            <div class="card" style="{{ c.dyn }}">
+              <sc-if value="{{ c.hasPhoto }}" hint-placeholder-val="{{ true }}">
+                <div class="photo"></div>
+              </sc-if>
+              <div class="body">
+                <p class="{{ c.cls }}">{{ c.body }}</p>
+                <div class="attr">
+                  <div>&#8212;&#8212; {{ c.name }}</div>
+                  <div class="d">{{ c.date }}</div>
+                </div>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </sc-if>
+
+  </div>
+
+  <div style="padding:0 34px 54px; display:flex; flex-direction:column; gap:26px; align-items:center">
+
+    <sc-if value="{{ sealed }}" hint-placeholder-val="{{ true }}">
+      <div style="display:flex; flex-direction:column; gap:24px; align-items:center">
+        <p style="font-family:'Source Serif 4',Georgia,serif; font-size:17px; line-height:1.6;
+          color:#B0A392; text-align:center; margin:0; max-width:270px; text-wrap:pretty">
+          Priya, Arjun, your mother and three others wrote something for you.
+        </p>
+        <div style="height:52px; min-width:150px; padding:0 34px; border:1px solid #6E5730;
+          border-radius:26px; display:flex; align-items:center; justify-content:center;
+          font-size:15px; letter-spacing:.02em; color:#E8B36A">
+          Open
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ reading }}" hint-placeholder-val="{{ true }}">
+      <div style="display:flex; flex-direction:column; gap:20px; align-items:center">
+        <div style="display:flex; gap:5px; align-items:flex-end; height:14px">
+          <sc-for list="{{ marks }}" as="m" hint-placeholder-count="6">
+            <div style="{{ m.style }}"></div>
+          </sc-for>
+        </div>
+        <div style="font-size:13px; color:#7D7264">{{ counter }}</div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ settled }}" hint-placeholder-val="{{ true }}">
+      <div style="display:flex; flex-direction:column; gap:22px; align-items:center">
+        <p style="font-family:'Source Serif 4',Georgia,serif; font-size:18px;
+          color:#F0E8DC; margin:0; text-align:center">These are yours now.</p>
+        <p style="font-size:14px; color:#968A7A; margin:0; text-align:center; max-width:250px; line-height:1.55">
+          They will be here whenever you want them.
+        </p>
+      </div>
+    </sc-if>
+
+  </div>
+</div>
+</x-dc>
+
+<script data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { i: -1 }; }
+  renderVals() {
+    const cards = [
+      { name:'Priya', date:'March 2024', hasPhoto:true, cls:'msg',
+        body:'When my dad was in hospital you drove four hours and sat with me and didn’t say anything, and that was the right thing.' },
+      { name:'Arjun', date:'March 2024', hasPhoto:false, cls:'msg',
+        body:'You told me to apply for it anyway. Twice. I had already decided not to. I got it in the end, and I don’t think you know that was you.' },
+      { name:'माँ', date:'मार्च 2024', hasPhoto:false, cls:'msg deva',
+        body:'तुम बचपन में भी हार नहीं मानती थीं। वो आज भी नहीं बदला।' },
+      { name:'Sana', date:'March 2024', hasPhoto:false, cls:'msg',
+        body:'You remember what people tell you. Not the big things — the small ones. My sister’s name. The exam I was dreading. It makes people feel held.' },
+      { name:'Dev', date:'March 2024', hasPhoto:true, cls:'msg',
+        body:'The week I moved cities you called every night for nine nights. You never mentioned it afterwards, so I am mentioning it now.' },
+      { name:'Ravi', date:'March 2024', hasPhoto:false, cls:'msg',
+        body:'At Nani’s funeral you said the thing everyone was thinking, and you said it kindly. I have thought about that a lot since.' }
+    ];
+    const total = cards.length;
+    const i = this.state.i;
+    const list = cards.map(function (c, j) {
+      const d = j - i;
+      let dyn;
+      if (d < 0) {
+        dyn = 'transform:translateY(-22%) rotate(-2.5deg) scale(.97);opacity:0;z-index:' + (total - j) + ';pointer-events:none';
+      } else if (d === 0) {
+        dyn = 'transform:translateY(0) rotate(0deg) scale(1);opacity:1;z-index:' + (total - j);
+      } else {
+        const op = d <= 2 ? (1 - d * 0.34) : 0;
+        dyn = 'transform:translateY(' + (d * 11) + 'px) scale(' + (1 - d * 0.032).toFixed(3) + ');opacity:' + op.toFixed(2) + ';z-index:' + (total - j);
+      }
+      return { name:c.name, date:c.date, body:c.body, cls:c.cls, hasPhoto:c.hasPhoto, dyn:dyn };
+    });
+    const marks = cards.map(function (c, j) {
+      const done = j <= i;
+      return { style: 'width:3px;border-radius:2px;background:' + (done ? '#D89B4A' : '#3B3228') +
+        ';height:' + (done ? '14px' : '8px') + ';transition:all 400ms ease' };
+    });
+    const self = this;
+    return {
+      cards: list,
+      marks: marks,
+      sealed: i < 0,
+      opened: i >= 0,
+      reading: i >= 0 && i < total,
+      settled: i >= total,
+      counter: (Math.min(i + 1, total)) + ' of ' + total,
+      advance: function () { self.setState({ i: Math.min(self.state.i + 1, total) }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

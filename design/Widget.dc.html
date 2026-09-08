@@ -1,0 +1,62 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600&family=Instrument+Sans:wght@400;500&display=swap">
+  <style>
+    body { margin:0; background:#0E0C0A; }
+    * { box-sizing:border-box; }
+    a { color:#D89B4A; } a:hover { color:#E8B36A; }
+    .ground { width:390px; height:520px; background:
+      radial-gradient(120% 90% at 25% 12%, #241E18 0%, #0E0C0A 72%);
+      font-family:'Instrument Sans', system-ui, sans-serif; color:#F0E8DC;
+      display:flex; flex-direction:column; gap:26px; padding:38px 30px;
+      -webkit-font-smoothing:antialiased; }
+    .w { background:#221D17; border:1px solid #3A3128; border-radius:22px;
+      box-shadow:0 2px 3px rgba(0,0,0,.5), 0 20px 40px -18px rgba(0,0,0,.9),
+        inset 0 1px 0 rgba(255,255,255,.05); padding:20px 21px;
+      display:flex; flex-direction:column; }
+    .wmsg { font-family:'Source Serif 4', Georgia, serif; line-height:1.5;
+      color:#F0E8DC; margin:0; text-wrap:pretty; }
+    .wattr { font-size:12.5px; color:#968A7A; }
+    .lbl { font-size:11.5px; letter-spacing:.11em; text-transform:uppercase; color:#6E6457; }
+  </style>
+</helmet>
+
+<div class="ground">
+  <div style="display:flex; flex-direction:column; gap:10px">
+    <div class="lbl">Medium &#183; 4&#215;2</div>
+    <div class="w" style="height:158px">
+      <p class="wmsg" style="font-size:17px; flex-grow:1">
+        You told me to apply for it anyway. Twice. I had already decided not to.
+      </p>
+      <div class="wattr">Arjun</div>
+    </div>
+  </div>
+
+  <div style="display:flex; gap:20px; align-items:flex-start">
+    <div style="display:flex; flex-direction:column; gap:10px">
+      <div class="lbl">Small &#183; 2&#215;2</div>
+      <div class="w" style="width:158px; height:158px">
+        <p class="wmsg" style="font-size:15px; flex-grow:1">
+          You remember what people tell you.
+        </p>
+        <div class="wattr">Sana</div>
+      </div>
+    </div>
+    <div style="flex-grow:1; padding-top:26px">
+      <p style="font-size:12.5px; line-height:1.7; color:#7D7264; margin:0; text-wrap:pretty">
+        Glance and WidgetKit cannot render shadows or motion. The card survives on
+        ground, edge and type alone &#8212; no counter, no badge, no unread dot.
+      </p>
+    </div>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>

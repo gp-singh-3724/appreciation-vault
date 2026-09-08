@@ -1,0 +1,104 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Instrument+Sans:wght@400;500&family=Noto+Serif+Devanagari:wght@400&display=swap">
+  <style>
+    body { margin:0; background:#14110E; }
+    * { box-sizing:border-box; }
+    a { color:#D89B4A; } a:hover { color:#E8B36A; }
+    .screen { width:390px; height:844px; background:#14110E; color:#F0E8DC;
+      font-family:'Instrument Sans', system-ui, sans-serif;
+      display:flex; flex-direction:column; overflow:hidden;
+      -webkit-font-smoothing:antialiased; }
+    .card { background:#221D17; border:1px solid #362E24; border-radius:18px;
+      box-shadow:0 1px 2px rgba(0,0,0,.55), 0 18px 40px -16px rgba(0,0,0,.85),
+        inset 0 1px 0 rgba(255,255,255,.045); overflow:hidden; }
+    .photo { height:150px; background:
+      linear-gradient(150deg,#3D3226 0%,#4A3B2A 42%,#2C251D 100%); }
+    .msg { font-family:'Source Serif 4', Georgia, serif; font-size:19px;
+      line-height:1.56; color:#F0E8DC; margin:0; text-wrap:pretty; }
+    .attr { margin-top:20px; font-size:14px; color:#B0A392; }
+    .attr .d { color:#968A7A; font-size:13px; margin-top:2px; }
+    .eyebrow { font-size:12px; letter-spacing:.11em; text-transform:uppercase; color:#968A7A; }
+    .row { display:flex; align-items:center; gap:14px; min-height:60px;
+      padding:14px 18px; background:#1D1915; border:1px solid #2E271F;
+      border-radius:14px; }
+    .rowlabel { font-size:15px; color:#F0E8DC; }
+    .rowsub { font-size:13px; color:#968A7A; margin-top:2px; line-height:1.4; }
+    .ico { width:22px; height:22px; flex-shrink:0; stroke:#B0A392; fill:none;
+      stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+  </style>
+</helmet>
+
+<div class="screen" style="background:#F4EFE6; color:#211D18">
+  <div style="padding:40px 26px 0; display:flex; align-items:center; gap:14px">
+    <div style="width:44px; height:44px; border-radius:24px;
+      background:linear-gradient(150deg,#C9B79A 0%,#A89477 100%); flex-shrink:0"></div>
+    <div>
+      <div style="font-size:15px; color:#211D18">You are writing for Ananya</div>
+      <div style="font-size:13px; color:#7A6E5E; margin-top:2px">Her birthday is on 14 March</div>
+    </div>
+  </div>
+
+  <div style="padding:26px 26px 0">
+    <div style="font-size:12px; letter-spacing:.11em; text-transform:uppercase; color:#8A7C68">
+      What do you want to tell her about
+    </div>
+    <div style="display:flex; flex-direction:column; gap:8px; margin-top:14px">
+      <div style="min-height:46px; padding:12px 16px; border-radius:12px; background:#EFE8DB;
+        border:1px solid #DED4C2; font-size:14.5px; color:#6B6052; display:flex; align-items:center">
+        A time she showed up for you
+      </div>
+      <div style="min-height:46px; padding:12px 16px; border-radius:12px; background:#211D18;
+        border:1px solid #211D18; font-size:14.5px; color:#F4EFE6; display:flex; align-items:center">
+        A moment with her you still think about
+      </div>
+      <div style="min-height:46px; padding:12px 16px; border-radius:12px; background:#EFE8DB;
+        border:1px solid #DED4C2; font-size:14.5px; color:#6B6052; display:flex; align-items:center">
+        Something she said that stuck
+      </div>
+    </div>
+  </div>
+
+  <div style="padding:26px 26px 0; display:flex; flex-direction:column; gap:16px">
+    <div>
+      <div style="font-size:13px; color:#8A7C68; margin-bottom:7px">What happened</div>
+      <div style="min-height:88px; padding:14px 16px; border-radius:12px; background:#FBF7F0;
+        border:1px solid #DED4C2; font-family:'Source Serif 4',Georgia,serif; font-size:16px;
+        line-height:1.55; color:#211D18">
+        The week I moved cities she called every night for nine nights.
+      </div>
+    </div>
+    <div>
+      <div style="font-size:13px; color:#8A7C68; margin-bottom:7px">Why it mattered</div>
+      <div style="min-height:74px; padding:14px 16px; border-radius:12px; background:#FBF7F0;
+        border:1px solid #DED4C2; font-family:'Source Serif 4',Georgia,serif; font-size:16px;
+        line-height:1.55; color:#B0A38E">
+        She never mentioned it afterwards&#8230;
+      </div>
+    </div>
+  </div>
+
+  <div style="flex-grow:1"></div>
+
+  <div style="padding:0 26px 44px; display:flex; flex-direction:column; gap:16px">
+    <div style="font-size:12.5px; line-height:1.6; color:#8A7C68">
+      Say what actually happened. That is what she will be able to believe on a bad day.
+    </div>
+    <div style="height:52px; border-radius:26px; background:#211D18; color:#F4EFE6;
+      display:flex; align-items:center; justify-content:center; font-size:15px">
+      Send to Ananya
+    </div>
+    <div style="font-size:12px; color:#9A8D79; text-align:center">No account needed</div>
+  </div>
+</div>
+
+</x-dc>
+</body>
+</html>

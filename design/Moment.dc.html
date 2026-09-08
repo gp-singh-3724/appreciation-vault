@@ -1,0 +1,71 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Instrument+Sans:wght@400;500&family=Noto+Serif+Devanagari:wght@400&display=swap">
+  <style>
+    body { margin:0; background:#14110E; }
+    * { box-sizing:border-box; }
+    a { color:#D89B4A; } a:hover { color:#E8B36A; }
+    .screen { width:390px; height:844px; background:#14110E; color:#F0E8DC;
+      font-family:'Instrument Sans', system-ui, sans-serif;
+      display:flex; flex-direction:column; overflow:hidden;
+      -webkit-font-smoothing:antialiased; }
+    .card { background:#221D17; border:1px solid #362E24; border-radius:18px;
+      box-shadow:0 1px 2px rgba(0,0,0,.55), 0 18px 40px -16px rgba(0,0,0,.85),
+        inset 0 1px 0 rgba(255,255,255,.045); overflow:hidden; }
+    .photo { height:150px; background:
+      linear-gradient(150deg,#3D3226 0%,#4A3B2A 42%,#2C251D 100%); }
+    .msg { font-family:'Source Serif 4', Georgia, serif; font-size:19px;
+      line-height:1.56; color:#F0E8DC; margin:0; text-wrap:pretty; }
+    .attr { margin-top:20px; font-size:14px; color:#B0A392; }
+    .attr .d { color:#968A7A; font-size:13px; margin-top:2px; }
+    .eyebrow { font-size:12px; letter-spacing:.11em; text-transform:uppercase; color:#968A7A; }
+    .row { display:flex; align-items:center; gap:14px; min-height:60px;
+      padding:14px 18px; background:#1D1915; border:1px solid #2E271F;
+      border-radius:14px; }
+    .rowlabel { font-size:15px; color:#F0E8DC; }
+    .rowsub { font-size:13px; color:#968A7A; margin-top:2px; line-height:1.4; }
+    .ico { width:22px; height:22px; flex-shrink:0; stroke:#B0A392; fill:none;
+      stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+  </style>
+</helmet>
+
+<div class="screen">
+  <div style="flex-grow:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0 44px; gap:44px">
+
+    <p style="font-family:'Source Serif 4',Georgia,serif; font-size:20px; line-height:1.55;
+      color:#B0A392; margin:0; text-align:center; text-wrap:pretty">
+      Six people have written<br>for you.
+    </p>
+
+    <div style="width:214px; height:214px; border-radius:110px; border:1px solid #4A3D2B;
+      background:#1C1814; display:flex; align-items:center; justify-content:center;
+      box-shadow:0 0 60px -20px rgba(216,155,74,.28), inset 0 1px 0 rgba(255,255,255,.04)">
+      <div style="font-family:'Source Serif 4',Georgia,serif; font-size:19px; color:#E8B36A;
+        letter-spacing:.01em">Read one</div>
+    </div>
+
+  </div>
+
+  <div style="padding:0 34px 48px; display:flex; flex-direction:column; gap:22px; align-items:center">
+    <div style="font-size:13px; color:#7D7264; text-align:center; line-height:1.6">
+      One at a time. Nothing to scroll.
+    </div>
+    <div style="height:1px; width:100%; background:#241F19"></div>
+    <div style="min-height:44px; display:flex; align-items:center">
+      <span style="font-size:13.5px; color:#968A7A; text-align:center; line-height:1.55">
+        If you want to talk to someone tonight &#8212; <a href="#" style="text-decoration:none; border-bottom:1px solid #6E5730">here is who to call</a>
+      </span>
+    </div>
+  </div>
+</div>
+
+</x-dc>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Instrument+Sans:wght@400;500&family=Noto+Serif+Devanagari:wght@400&display=swap">
+  <style>
+    body { margin:0; background:#14110E; }
+    * { box-sizing:border-box; }
+    a { color:#D89B4A; } a:hover { color:#E8B36A; }
+    .screen { width:390px; height:844px; background:#14110E; color:#F0E8DC;
+      font-family:'Instrument Sans', system-ui, sans-serif;
+      display:flex; flex-direction:column; overflow:hidden;
+      -webkit-font-smoothing:antialiased; }
+    .card { background:#221D17; border:1px solid #362E24; border-radius:18px;
+      box-shadow:0 1px 2px rgba(0,0,0,.55), 0 18px 40px -16px rgba(0,0,0,.85),
+        inset 0 1px 0 rgba(255,255,255,.045); overflow:hidden; }
+    .photo { height:150px; background:
+      linear-gradient(150deg,#3D3226 0%,#4A3B2A 42%,#2C251D 100%); }
+    .msg { font-family:'Source Serif 4', Georgia, serif; font-size:19px;
+      line-height:1.56; color:#F0E8DC; margin:0; text-wrap:pretty; }
+    .attr { margin-top:20px; font-size:14px; color:#B0A392; }
+    .attr .d { color:#968A7A; font-size:13px; margin-top:2px; }
+    .eyebrow { font-size:12px; letter-spacing:.11em; text-transform:uppercase; color:#968A7A; }
+    .row { display:flex; align-items:center; gap:14px; min-height:60px;
+      padding:14px 18px; background:#1D1915; border:1px solid #2E271F;
+      border-radius:14px; }
+    .rowlabel { font-size:15px; color:#F0E8DC; }
+    .rowsub { font-size:13px; color:#968A7A; margin-top:2px; line-height:1.4; }
+    .ico { width:22px; height:22px; flex-shrink:0; stroke:#B0A392; fill:none;
+      stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+  </style>
+</helmet>
+
+<div class="screen">
+  <div style="padding:40px 24px 0; display:flex; align-items:center; justify-content:space-between">
+    <svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    <div class="eyebrow">Add to your vault</div>
+    <div style="width:22px"></div>
+  </div>
+
+  <div style="padding:38px 30px 0; display:flex; flex-direction:column; gap:11px">
+    <div class="row" style="min-height:72px">
+      <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-4 4 3 3-2 6 4"/><circle cx="9" cy="9.5" r="1.2"/></svg>
+      <div style="flex-grow:1">
+        <div class="rowlabel">Photo</div>
+        <div class="rowsub">From your camera roll</div>
+      </div>
+    </div>
+    <div class="row" style="min-height:72px">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M4 4h16v12H8l-4 4z"/><path d="M8 9h8M8 12.5h5"/></svg>
+      <div style="flex-grow:1">
+        <div class="rowlabel">Something someone sent you</div>
+        <div class="rowsub">A screenshot of a message or an email</div>
+      </div>
+    </div>
+    <div class="row" style="min-height:72px">
+      <svg class="ico" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+      <div style="flex-grow:1">
+        <div class="rowlabel">A note</div>
+        <div class="rowsub">Written by you, for you</div>
+      </div>
+    </div>
+    <div class="row" style="min-height:72px">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M6 16V9M12 16V5M18 16v-4"/></svg>
+      <div style="flex-grow:1">
+        <div class="rowlabel">Something you did</div>
+        <div class="rowsub">A day worth keeping hold of</div>
+      </div>
+    </div>
+  </div>
+
+  <div style="flex-grow:1"></div>
+
+  <div style="padding:0 30px 48px">
+    <p style="font-size:13px; line-height:1.65; color:#7D7264; margin:0; text-wrap:pretty">
+      Anything you add stays yours alone. It sits behind what other people wrote, never in front of it.
+    </p>
+  </div>
+</div>
+
+</x-dc>
+</body>
+</html>

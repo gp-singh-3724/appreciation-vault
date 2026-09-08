@@ -1,0 +1,80 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Instrument+Sans:wght@400;500&family=Noto+Serif+Devanagari:wght@400&display=swap">
+  <style>
+    body { margin:0; background:#14110E; }
+    * { box-sizing:border-box; }
+    a { color:#D89B4A; } a:hover { color:#E8B36A; }
+    .screen { width:390px; height:844px; background:#14110E; color:#F0E8DC;
+      font-family:'Instrument Sans', system-ui, sans-serif;
+      display:flex; flex-direction:column; overflow:hidden;
+      -webkit-font-smoothing:antialiased; }
+    .card { background:#221D17; border:1px solid #362E24; border-radius:18px;
+      box-shadow:0 1px 2px rgba(0,0,0,.55), 0 18px 40px -16px rgba(0,0,0,.85),
+        inset 0 1px 0 rgba(255,255,255,.045); overflow:hidden; }
+    .photo { height:150px; background:
+      linear-gradient(150deg,#3D3226 0%,#4A3B2A 42%,#2C251D 100%); }
+    .msg { font-family:'Source Serif 4', Georgia, serif; font-size:19px;
+      line-height:1.56; color:#F0E8DC; margin:0; text-wrap:pretty; }
+    .attr { margin-top:20px; font-size:14px; color:#B0A392; }
+    .attr .d { color:#968A7A; font-size:13px; margin-top:2px; }
+    .eyebrow { font-size:12px; letter-spacing:.11em; text-transform:uppercase; color:#968A7A; }
+    .row { display:flex; align-items:center; gap:14px; min-height:60px;
+      padding:14px 18px; background:#1D1915; border:1px solid #2E271F;
+      border-radius:14px; }
+    .rowlabel { font-size:15px; color:#F0E8DC; }
+    .rowsub { font-size:13px; color:#968A7A; margin-top:2px; line-height:1.4; }
+    .ico { width:22px; height:22px; flex-shrink:0; stroke:#B0A392; fill:none;
+      stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+  </style>
+</helmet>
+
+<div class="screen">
+  <div style="padding:40px 24px 0; display:flex; align-items:center; justify-content:space-between">
+    <svg class="ico" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+    <div class="eyebrow">Priya</div>
+    <div style="width:22px"></div>
+  </div>
+
+  <div style="flex-grow:1; display:flex; align-items:center; justify-content:center; padding:0 41px">
+    <div class="card" style="width:308px">
+      <div class="photo"></div>
+      <div style="padding:22px 22px 20px">
+        <p class="msg">When my dad was in hospital you drove four hours and sat with me and didn&#8217;t say anything, and that was the right thing.</p>
+        <div class="attr">
+          <div>&#8212;&#8212; Priya</div>
+          <div class="d">March 2024</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="padding:0 24px 46px; display:flex; flex-direction:column; gap:26px; align-items:center">
+    <div style="display:flex; align-items:center; gap:20px">
+      <div style="width:48px; height:48px; display:flex; align-items:center; justify-content:center">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </div>
+      <div style="display:flex; gap:7px; align-items:center">
+        <div style="width:7px; height:7px; border-radius:4px; background:#D89B4A"></div>
+        <div style="width:7px; height:7px; border-radius:4px; background:#3B3228"></div>
+        <div style="width:7px; height:7px; border-radius:4px; background:#3B3228"></div>
+        <div style="width:7px; height:7px; border-radius:4px; background:#3B3228"></div>
+      </div>
+      <div style="width:48px; height:48px; display:flex; align-items:center; justify-content:center">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+      </div>
+    </div>
+    <div style="font-size:13px; color:#7D7264">Four from Priya</div>
+  </div>
+</div>
+
+</x-dc>
+</body>
+</html>
