@@ -2,4 +2,30 @@
 # .dc.html artboards. The canvas itself lives at its published URL.
 design/appreciation-vault-app.html
 
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.jks
+keystore.properties
+.kotlin/
+
+# JS — node_modules must be ignored from the first commit: it is what keeps
+# Android Studio from indexing web/ and worker/ (see TECH.md repo layout).
+node_modules/
+.svelte-kit/
+.wrangler/
+dist/
+.vite/
+
+# Supabase local stack
+supabase/.temp/
+supabase/.branches/
+
+# Generated design tokens are COMMITTED on purpose (a fresh clone must be able
+# to run `cd web && npm run dev` with no JDK installed). Do not ignore them.
+
 .DS_Store
+.env
+.env.*
+!.env.example
