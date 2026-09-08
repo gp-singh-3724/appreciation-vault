@@ -1,0 +1,87 @@
+import kotlin.Boolean;
+
+-- =============================================================================================
+-- person — may exist with no account. A contributor who never signed up is still a Person, and
+-- the growth loop in FEATURES.md §4.5 depends on that being true.
+-- =============================================================================================
+CREATE TABLE person (
+    id           TEXT NOT NULL PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    -- Required. The reveal scheduler fires in the recipient's local time and a birthday reveal on
+    -- the wrong day is unrecoverable (TECH.md §3.1).
+    timezone     TEXT NOT NULL DEFAULT 'UTC',
+    locale       TEXT NOT NULL DEFAULT 'en',
+    has_account  INTEGER AS Boolean NOT NULL DEFAULT 0
+);
+
+-- =============================================================================================
+-- relationship — a person's standing with this vault.
+--
+-- `blocked` is a STATE and appears nowhere else. It was also a `kind` in the first draft: two
+-- columns that can disagree about the most safety-critical fact in the model, drifting silently
+-- (FEATURES.md §3.1).
+-- =============================================================================================
+CREATE TABLE relationship (
+    vault_id                       TEXT NOT NULL,
+    person_id                      TEXT NOT NULL,
+    kind                           TEXT NOT NULL,
+    state                          TEXT NOT NULL DEFAULT 'active',
+    -- RelationshipPermission names, comma-separated. Empty in v1; the trusted circle fills it at
+    -- Stage 2 (FEATURES.md §4.7). A join table for a set that is empty in v1 and holds two or
+    -- three values at Stage 2 is not worth the read cost on this side.
+    permissions                    TEXT NOT NULL DEFAULT '',
+    -- The bereavement and estrangement control, per person.
+    surfaceable_unprompted_default INTEGER AS Boolean NOT NULL DEFAULT 1,
+    updated_at                     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (vault_id, person_id)
+);
+
+CREATE INDEX relationship_by_state ON relationship (vault_id, state);
+
+upsertPerson:
+INSERT INTO person (id, display_name, timezone, locale, has_account)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+    display_name = excluded.display_name,
+    timezone     = excluded.timezone,
+    locale       = excluded.locale,
+    has_account  = excluded.has_account;
+
+selectPerson:
+SELECT * FROM person WHERE id = ?;
+
+upsertRelationship:
+INSERT INTO relationship (
+    vault_id, person_id, kind, state, permissions, surfaceable_unprompted_default, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(vault_id, person_id) DO UPDATE SET
+    kind                           = excluded.kind,
+    state                          = excluded.state,
+    permissions                    = excluded.permissions,
+    surfaceable_unprompted_default = excluded.surfaceable_unprompted_default,
+    updated_at                     = excluded.updated_at;
+
+selectRelationship:
+SELECT * FROM relationship WHERE vault_id = ? AND person_id = ?;
+
+-- The per-person view's index. Blocked people are excluded here rather than at every call site.
+selectContributors:
+SELECT p.*, r.state, r.kind, r.surfaceable_unprompted_default
+FROM relationship r
+JOIN person p ON p.id = r.person_id
+WHERE r.vault_id = ? AND r.state != 'blocked'
+ORDER BY p.display_name ASC;
+
+-- Local mirror of a block. The matching push is a field delta on RELATIONSHIP_STATE; the items
+-- themselves are removed by the server, which issues tombstones for them.
+setRelationshipState:
+UPDATE relationship SET state = ? WHERE vault_id = ? AND person_id = ?;
+
+setRelationshipSurfaceableDefault:
+UPDATE relationship SET surfaceable_unprompted_default = ? WHERE vault_id = ? AND person_id = ?;
+
+clearRelationships:
+DELETE FROM relationship WHERE vault_id = ?;
+
+clearPeople:
+DELETE FROM person;

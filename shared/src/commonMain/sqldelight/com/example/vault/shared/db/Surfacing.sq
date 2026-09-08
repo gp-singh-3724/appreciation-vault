@@ -1,0 +1,101 @@
+import kotlin.Boolean;
+
+-- =============================================================================================
+-- surfacing_rule — one row per channel. FEATURES.md §2 P2: surfacing is a layer, not a feature,
+-- and this table is the whole of its configuration. "Mental health mode" at Stage 3 is a
+-- different set of these rows, not a different app.
+--
+-- Weights, blackout dates and the filter are JSON on this side. They are read once per surfacing
+-- pass, into a pure engine that already has the types; splitting them into four child tables
+-- would buy queryability nobody needs and cost four extra reads on the widget path. The
+-- authoritative, queryable copies are in Postgres.
+--
+-- blackout_dates carries a recurrence per entry. A flat date list protects the first death
+-- anniversary and then fails on precisely the day the feature exists for (FEATURES.md §3.1).
+-- =============================================================================================
+CREATE TABLE surfacing_rule (
+    id             TEXT    NOT NULL PRIMARY KEY,
+    vault_id       TEXT    NOT NULL,
+    channel        TEXT    NOT NULL,
+    enabled        INTEGER AS Boolean NOT NULL DEFAULT 0,
+
+    filter_json    TEXT    NOT NULL DEFAULT '{}',
+    weights_json   TEXT    NOT NULL DEFAULT '[]',
+
+    quiet_start    TEXT,
+    quiet_end      TEXT,
+    blackouts_json TEXT    NOT NULL DEFAULT '[]',
+
+    -- Rotation. An item surfaced less than this many hours ago is not eligible again.
+    min_gap_hours  INTEGER NOT NULL DEFAULT 72,
+
+    updated_at     INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE UNIQUE INDEX surfacing_rule_channel ON surfacing_rule (vault_id, channel);
+
+-- =============================================================================================
+-- surfacing_event — what was shown, when, on which channel, and what the owner did next.
+--
+-- ITEM IDS ONLY. There is no column here that could hold message content, not even a truncated
+-- preview, and there never will be (FEATURES.md §3).
+--
+-- Written offline, so client_event_id is the primary key and the push idempotency key in one:
+-- replaying the outbox cannot double-count anything.
+-- =============================================================================================
+CREATE TABLE surfacing_event (
+    client_event_id TEXT    NOT NULL PRIMARY KEY,
+    vault_id        TEXT    NOT NULL,
+    item_id         TEXT    NOT NULL,
+    channel         TEXT    NOT NULL,
+    shown_at        INTEGER NOT NULL,
+    outcome         TEXT    NOT NULL,
+    pushed          INTEGER AS Boolean NOT NULL DEFAULT 0
+);
+
+CREATE INDEX surfacing_event_pending ON surfacing_event (vault_id, pushed, shown_at);
+
+upsertRule:
+INSERT INTO surfacing_rule (
+    id, vault_id, channel, enabled, filter_json, weights_json,
+    quiet_start, quiet_end, blackouts_json, min_gap_hours, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+    channel        = excluded.channel,
+    enabled        = excluded.enabled,
+    filter_json    = excluded.filter_json,
+    weights_json   = excluded.weights_json,
+    quiet_start    = excluded.quiet_start,
+    quiet_end      = excluded.quiet_end,
+    blackouts_json = excluded.blackouts_json,
+    min_gap_hours  = excluded.min_gap_hours,
+    updated_at     = excluded.updated_at;
+
+selectRuleForChannel:
+SELECT * FROM surfacing_rule WHERE vault_id = ? AND channel = ?;
+
+selectRules:
+SELECT * FROM surfacing_rule WHERE vault_id = ?;
+
+clearRules:
+DELETE FROM surfacing_rule WHERE vault_id = ?;
+
+recordSurfacingEvent:
+INSERT INTO surfacing_event (client_event_id, vault_id, item_id, channel, shown_at, outcome, pushed)
+VALUES (?, ?, ?, ?, ?, ?, 0)
+ON CONFLICT(client_event_id) DO UPDATE SET outcome = excluded.outcome;
+
+selectUnpushedEvents:
+SELECT * FROM surfacing_event
+WHERE vault_id = ? AND pushed = 0
+ORDER BY shown_at ASC
+LIMIT ?;
+
+markEventsPushed:
+UPDATE surfacing_event SET pushed = 1 WHERE client_event_id IN ?;
+
+-- Events are telemetry, not content, and they are never shown to the owner as a number.
+-- DESIGN.md §13: no counters, no streaks. This table exists so prompt-level learning is possible
+-- (PROMPTS.md §7), and for nothing that appears in the UI.
+prunePushedEvents:
+DELETE FROM surfacing_event WHERE pushed = 1 AND shown_at < ?;

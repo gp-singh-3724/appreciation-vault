@@ -1,0 +1,50 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+
+	"app_name": "Appreciation Vault",
+	"skip_to_content": "Skip to content",
+
+	"contribute_heading": "Write something for {name}",
+	"contribute_scaffold_notice": "Scaffold only. The contributor form is milestone 2.",
+	"vault_heading": "The vault",
+	"vault_scaffold_notice": "Scaffold only. The read-only web vault is milestone 2.",
+	"link_not_valid": "This link is not valid.",
+
+	"theme_dark": "Dark",
+	"theme_light": "Light",
+	"locale_en": "English",
+	"locale_hi": "हिन्दी",
+
+	"prompt_showed_up_title": "A time {name} showed up for you",
+	"prompt_showed_up_f1_label": "What happened",
+	"prompt_showed_up_f1_hint": "Where were you, and what did {name} do?",
+	"prompt_showed_up_f2_label": "What it meant",
+	"prompt_showed_up_f2_hint": "What would you want {name} to know about it now?",
+
+	"prompt_unnoticed_strength_title": "Something {name} is good at without realising it",
+	"prompt_unnoticed_strength_f1_label": "When you noticed it",
+	"prompt_unnoticed_strength_f1_hint": "One time you saw {name} do it",
+	"prompt_unnoticed_strength_f2_label": "What {name} is good at",
+	"prompt_unnoticed_strength_f2_hint": "Say it plainly",
+
+	"prompt_moment_title": "A moment with {name} you still think about",
+	"prompt_moment_f1_label": "The moment",
+	"prompt_moment_f1_hint": "When was it, and what happened?",
+	"prompt_moment_f2_label": "Why it stayed with you",
+
+	"prompt_said_title": "Something {name} said that stuck with you",
+	"prompt_said_f1_label": "What {name} said",
+	"prompt_said_f1_hint": "As close to those words as you can remember",
+	"prompt_said_f2_label": "When it was said, and why it mattered",
+
+	"prompt_counterfactual_title": "Something that would have gone worse without {name}",
+	"prompt_counterfactual_f1_label": "What {name} did",
+	"prompt_counterfactual_f2_label": "What might have happened otherwise",
+
+	"prompt_other_title": "Something else",
+	"prompt_other_f1_label": "What happened",
+	"prompt_other_f2_label": "Why it mattered",
+
+	"nudge_more_detail": "Can you say where you were, or roughly when this was?",
+	"nudge_one_time": "What is one time you saw that?"
+}

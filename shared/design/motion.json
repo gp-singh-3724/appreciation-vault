@@ -1,0 +1,42 @@
+{
+  "$authored": "Physics, once. mass in arbitrary units, stiffness in force per unit displacement, dampingRatio dimensionless. Nothing here is a per-platform duration or easing — those are derived at generation time so the two implementations cannot drift (DESIGN.md §12).",
+  "$emission": "Each spring emits three ways: Compose spring() params, Svelte Spring params (a different, frame-normalised parameterisation — converted from the physics, never copied), and — only where ceremony is false — a cubic-bezier fitted to the spring's own step response.",
+  "$feel": "Every dampingRatio is >= 1.0. Slightly over-damped, weighted and calm: nothing bouncy, nothing elastic (DESIGN.md §6).",
+
+  "springs": {
+    "cardAdvance": {
+      "mass": 1.0, "stiffness": 305, "dampingRatio": 1.0, "ceremony": false,
+      "$use": "the reader advancing to the next message — paper being moved, not a screen sliding"
+    },
+    "cardSettle": {
+      "mass": 1.0, "stiffness": 290, "dampingRatio": 1.05, "ceremony": false,
+      "$use": "a card coming to rest"
+    },
+    "sheet": {
+      "mass": 1.0, "stiffness": 220, "dampingRatio": 1.0, "ceremony": false,
+      "$use": "add-your-own and the share sheet"
+    },
+    "microTap": {
+      "mass": 1.0, "stiffness": 915, "dampingRatio": 1.0, "ceremony": false,
+      "$use": "a control acknowledging a press. The only fast thing in the product."
+    },
+    "ceremonyRise": {
+      "mass": 1.35, "stiffness": 225, "dampingRatio": 1.1, "ceremony": true,
+      "$use": "a card arriving during the reveal. Heavier mass on purpose — it has to read as weight."
+    },
+    "ceremonySettle": {
+      "mass": 1.5, "stiffness": 185, "dampingRatio": 1.15, "ceremony": true,
+      "$use": "the stack settling into the vault at the end — the gift becoming the thing you keep"
+    }
+  },
+
+  "reduced": {
+    "substitute": "crossFade",
+    "crossFadeMs": 240,
+    "holdMs": 900,
+    "keepHeldPause": true,
+    "$note": "A full ceremony is genuinely harmful with a vestibular disorder. The reduced variant still has to feel like an occasion — a cross-fade with held timing, not a disabled feature (DESIGN.md §6). keepHeldPause is what stops it becoming the latter."
+  },
+
+  "$bezier": "Fitted for non-ceremony transitions only. The reveal is choreography, not a CSS transition, and there is no bezier that carries a held pause."
+}

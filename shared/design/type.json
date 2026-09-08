@@ -1,0 +1,52 @@
+{
+  "$authored": "Reading is the product, so this ramp carries more weight than the colour system (DESIGN.md §4).",
+  "$lineHeight": "MULTIPLIER, always. Never a fixed dp or px — a fixed line box clips Devanagari and Gurmukhi, whose ascenders and descenders are taller than Latin's. The generator refuses to emit a unit here.",
+  "$scaling": "sizeSp / sizeRem are the 100% values. Every surface is content-sized, so 200% text scaling grows the card rather than clipping it (DESIGN.md §11).",
+
+  "families": {
+    "body": {
+      "name": "Source Serif 4",
+      "stack": ["Source Serif 4", "Georgia", "serif"],
+      "weights": [400, 600],
+      "scripts": ["latin"],
+      "$use": "message bodies and prose — it reads as a letter rather than an interface"
+    },
+    "ui": {
+      "name": "Instrument Sans",
+      "stack": ["Instrument Sans", "system-ui", "sans-serif"],
+      "weights": [400, 500],
+      "scripts": ["latin"],
+      "$use": "names, dates, navigation. Used sparingly."
+    },
+    "devanagari": {
+      "name": "Noto Serif Devanagari",
+      "stack": ["Noto Serif Devanagari", "Source Serif 4", "serif"],
+      "weights": [400],
+      "scripts": ["devanagari"],
+      "$use": "Hindi and Marathi message bodies. Ship the full face — naive subsetting strips GSUB/GPOS and destroys shaping (DESIGN.md §4.1)."
+    }
+  },
+
+  "$gap": "DESIGN.md §4.1 known gap, still open: Gurmukhi and Tamil faces are absent, along with the vertical-metric reconciliation that stops a mixed-script message jumping between lines. Adding a family here without shipping the face would hide the gap, so it is named instead.",
+
+  "roles": {
+    "message":      { "family": "body",       "sizeSp": 19,   "lineHeight": 1.56, "weight": 400, "trackingEm": 0,     "$use": "the payload. The screen is the page." },
+    "messageIndic": { "family": "devanagari", "sizeSp": 18,   "lineHeight": 1.72, "weight": 400, "trackingEm": 0,     "$use": "same role, taller line box, one step smaller so the optical size matches" },
+    "title":        { "family": "body",       "sizeSp": 18,   "lineHeight": 1.45, "weight": 600, "trackingEm": 0,     "$use": "'These are yours now.'" },
+    "prose":        { "family": "body",       "sizeSp": 17,   "lineHeight": 1.60, "weight": 400, "trackingEm": 0,     "$use": "the sealed-state line, guidance copy" },
+    "proseInput":   { "family": "body",       "sizeSp": 16,   "lineHeight": 1.55, "weight": 400, "trackingEm": 0,     "$use": "what the contributor is typing — same face as what the recipient will read" },
+    "uiLarge":      { "family": "ui",         "sizeSp": 15,   "lineHeight": 1.40, "weight": 400, "trackingEm": 0,     "$use": "control labels, row labels" },
+    "uiBase":       { "family": "ui",         "sizeSp": 14,   "lineHeight": 1.45, "weight": 400, "trackingEm": 0,     "$use": "attribution" },
+    "uiSmall":      { "family": "ui",         "sizeSp": 13,   "lineHeight": 1.45, "weight": 400, "trackingEm": 0,     "$use": "dates, row subtitles" },
+    "eyebrow":      { "family": "ui",         "sizeSp": 12,   "lineHeight": 1.30, "weight": 500, "trackingEm": 0.11,  "$use": "uppercase section label" },
+    "widgetBody":   { "family": "body",       "sizeSp": 17,   "lineHeight": 1.50, "weight": 400, "trackingEm": 0,     "$use": "Glance and WidgetKit — type does all the work there" },
+    "widgetAttr":   { "family": "ui",         "sizeSp": 12.5, "lineHeight": 1.40, "weight": 400, "trackingEm": 0,     "$use": "widget attribution" },
+    "widgetLabel":  { "family": "ui",         "sizeSp": 11.5, "lineHeight": 1.30, "weight": 500, "trackingEm": 0.11,  "$use": "widget size label" }
+  },
+
+  "measureCh": {
+    "message": 42,
+    "prose": 46,
+    "$note": "Generous measure, per DESIGN.md §4. Expressed in characters so it scales with the reader's text size instead of fighting it."
+  }
+}

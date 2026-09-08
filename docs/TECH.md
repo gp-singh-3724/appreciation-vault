@@ -252,6 +252,18 @@ available; `setUserAuthenticationRequired` off, so the widget can still read), a
 process sits inside the same trust boundary. Without this, "encrypted at rest" is true of the
 copy nobody attacks and false of the one they do.
 
+**This also silently fixes a second, unrelated problem.** The local schema uses `INSERT … ON
+CONFLICT … DO UPDATE` in fourteen places across the sync apply path. UPSERT requires SQLite
+3.24, and Android's *platform* SQLite is 3.18 at API 26, 3.22 at API 28, and only reaches 3.28
+at API 29 — so on `minSdk 26` the entire sync write path would throw a syntax error at runtime
+on Android 8.0, 8.1 and 9. Nothing on a developer machine catches it; it is device-only.
+
+SQLCipher compiles its own SQLite into the app, so the platform version stops mattering. The
+same bundled build removes the mirror-image trap on iOS, whose OS SQLite also lags.
+
+**So SQLCipher is load-bearing twice over, and dropping it is not a security-only decision** —
+it would also force `minSdk` to 29 or a rewrite of all fourteen upserts.
+
 ---
 
 ## 7. Scale

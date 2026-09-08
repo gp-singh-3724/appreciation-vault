@@ -1,0 +1,9 @@
+# Local wrangler secrets. The service-role key never leaves this file locally and
+# never appears in the repo (TECH.md §6).
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
+.wrangler/
+node_modules/
+dist/

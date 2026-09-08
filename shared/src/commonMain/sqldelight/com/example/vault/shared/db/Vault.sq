@@ -1,0 +1,101 @@
+import kotlin.Boolean;
+
+-- =============================================================================================
+-- THE LOCAL SCHEMA
+--
+-- This is deliberately NOT the Postgres schema. Postgres is normalised, multi-tenant and
+-- authoritative. This is a single-user, denormalised, offline READ CACHE, and the two are
+-- allowed to diverge — the sync layer translates between them.
+--
+-- Why it is shaped like this (TECH.md C1): someone is low at 3am on a bad connection. The read
+-- path must not need a join, a network call, or a second query to render one message. So the
+-- author's name and standing are copied onto the item row, and every filter the reader applies
+-- is a single indexed predicate.
+--
+-- THREE THINGS THAT ARE NOT ACCIDENTS
+--
+-- 1. Every mutable state column lives here unfiltered. The sync stream delivers hidden and
+--    archived rows (TECH.md §5.2 rule 1) and they are stored exactly as they arrive. Filtering
+--    happens in the read queries below and nowhere else.
+-- 2. Device-local columns (item.last_surfaced_at) are never overwritten by a sync upsert. That
+--    is why the upserts are ON CONFLICT DO UPDATE over a named column list, and never
+--    INSERT OR REPLACE, which would silently reset rotation on every pull.
+-- 3. The file this schema lives in is encrypted with SQLCipher, keyed from the Android Keystore
+--    (TECH.md §6.3). The plaintext on-device copy is the one an attacker actually reaches; the
+--    driver, not the schema, is where that is configured.
+-- =============================================================================================
+
+-- The tenant, cached. One row in practice; the owner's vault.
+CREATE TABLE vault (
+    id                       TEXT    NOT NULL PRIMARY KEY,
+    owner_person_id          TEXT    NOT NULL,
+
+    -- SurfacingPrefs, flattened. Three scalars are cheaper to read and to migrate than a JSON
+    -- blob, and the widget reads them on every refresh.
+    prefs_unprompted_enabled INTEGER AS Boolean NOT NULL DEFAULT 0,
+    prefs_include_own        INTEGER AS Boolean NOT NULL DEFAULT 1,
+    prefs_timezone           TEXT    NOT NULL DEFAULT 'UTC',
+
+    sync_epoch               INTEGER NOT NULL DEFAULT 1,
+    purged_before            INTEGER,
+    updated_at               INTEGER NOT NULL DEFAULT 0
+);
+
+-- =============================================================================================
+-- Sync bookkeeping.
+--
+-- The cursor is opaque: stored exactly as the server issued it, never parsed here, never
+-- reconstructed. `epoch` is stored alongside so a cursor from before a sync_epoch bump is
+-- recognisable as stale rather than resumable.
+--
+-- writeSyncState is only ever called inside the same transaction as the row upserts it belongs
+-- to. Committing the cursor without the rows skips those rows forever, and does it silently
+-- (TECH.md §5.1).
+-- =============================================================================================
+CREATE TABLE sync_state (
+    vault_id       TEXT    NOT NULL PRIMARY KEY,
+    cursor         TEXT,
+    epoch          INTEGER NOT NULL DEFAULT 1,
+    last_pulled_at INTEGER
+);
+
+upsertVault:
+INSERT INTO vault (
+    id, owner_person_id, prefs_unprompted_enabled, prefs_include_own, prefs_timezone,
+    sync_epoch, purged_before, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+    owner_person_id          = excluded.owner_person_id,
+    prefs_unprompted_enabled = excluded.prefs_unprompted_enabled,
+    prefs_include_own        = excluded.prefs_include_own,
+    prefs_timezone           = excluded.prefs_timezone,
+    sync_epoch               = excluded.sync_epoch,
+    purged_before            = excluded.purged_before,
+    updated_at               = excluded.updated_at;
+
+selectVault:
+SELECT * FROM vault WHERE id = ?;
+
+-- Part of clearVault, alongside clearItems/clearPeople/clearRelationships/clearCollections/
+-- clearMedia/clearRules/clearTombstones. Dropping this row takes the surfacing prefs with it, so
+-- prefs_unprompted_enabled falls back to its 0 default until the resync re-delivers the real
+-- value. That is the only safe direction for that column: nothing surfaces unprompted while the
+-- owner's actual preference is unknown.
+clearVaultRow:
+DELETE FROM vault WHERE id = ?;
+
+selectSyncState:
+SELECT * FROM sync_state WHERE vault_id = ?;
+
+writeSyncState:
+INSERT INTO sync_state (vault_id, cursor, epoch, last_pulled_at)
+VALUES (?, ?, ?, ?)
+ON CONFLICT(vault_id) DO UPDATE SET
+    cursor         = excluded.cursor,
+    epoch          = excluded.epoch,
+    last_pulled_at = excluded.last_pulled_at;
+
+-- Used only for a sync_epoch bump or a purge horizon. Called inside the same transaction that
+-- resets the cursor, so the cache is never left half-cleared with a live cursor pointing past it.
+clearSyncState:
+DELETE FROM sync_state WHERE vault_id = ?;

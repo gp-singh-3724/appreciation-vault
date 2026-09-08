@@ -1,0 +1,19 @@
+{
+	// Cloudflare Workers deployment for the SvelteKit build.
+	// TECH.md §5 — edge-rendered globally; the only round-trip to Mumbai is the
+	// write itself. TECH.md §7.0 — Workers free tier covers the pilot.
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "appreciation-vault-web",
+	"main": ".svelte-kit/cloudflare/_worker.js",
+	"compatibility_date": "2026-09-08",
+	"compatibility_flags": ["nodejs_compat"],
+	"assets": {
+		"binding": "ASSETS",
+		"directory": ".svelte-kit/cloudflare"
+	},
+	"observability": {
+		// TECH.md §6 — no message content in logs, ever. Sampling is on; what is
+		// logged is structured fields only (see src/lib/log.ts).
+		"enabled": true
+	}
+}

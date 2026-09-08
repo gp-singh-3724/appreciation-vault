@@ -1,0 +1,12 @@
+{
+  "$authored": "Device-independent pixels, seeded from design/*.dc.html.",
+  "card": 18,
+  "widget": 22,
+  "row": 14,
+  "input": 12,
+  "pill": 26,
+  "avatar": 22,
+  "mark": 2,
+  "photo": 0,
+  "$note": "photo is 0 because the photo sits flush inside the card and is clipped by the card's own radius — a second radius there reads as a sticker."
+}

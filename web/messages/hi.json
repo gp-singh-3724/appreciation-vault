@@ -1,0 +1,50 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+
+	"app_name": "Appreciation Vault",
+	"skip_to_content": "सामग्री पर जाएँ",
+
+	"contribute_heading": "{name} के लिए कुछ लिखिए",
+	"contribute_scaffold_notice": "यह सिर्फ़ ढाँचा है। लिखने का फ़ॉर्म माइलस्टोन 2 में आएगा।",
+	"vault_heading": "वॉल्ट",
+	"vault_scaffold_notice": "यह सिर्फ़ ढाँचा है। वेब वॉल्ट माइलस्टोन 2 में आएगा।",
+	"link_not_valid": "यह लिंक मान्य नहीं है।",
+
+	"theme_dark": "गहरा",
+	"theme_light": "हल्का",
+	"locale_en": "English",
+	"locale_hi": "हिन्दी",
+
+	"prompt_showed_up_title": "जब {name} ने आपका साथ दिया",
+	"prompt_showed_up_f1_label": "क्या हुआ",
+	"prompt_showed_up_f1_hint": "यह कहाँ की बात है, और {name} ने क्या किया?",
+	"prompt_showed_up_f2_label": "इसका क्या मतलब था",
+	"prompt_showed_up_f2_hint": "आज {name} को इसके बारे में क्या पता होना चाहिए?",
+
+	"prompt_unnoticed_strength_title": "{name} की कोई ख़ूबी जो उन्हें खुद नहीं दिखती",
+	"prompt_unnoticed_strength_f1_label": "आपने यह कब देखा",
+	"prompt_unnoticed_strength_f1_hint": "कोई एक मौक़ा जब आपने यह देखा",
+	"prompt_unnoticed_strength_f2_label": "वह ख़ूबी क्या है",
+	"prompt_unnoticed_strength_f2_hint": "सीधे शब्दों में लिखिए",
+
+	"prompt_moment_title": "{name} के साथ का कोई पल जो आज भी याद आता है",
+	"prompt_moment_f1_label": "वह पल",
+	"prompt_moment_f1_hint": "कब की बात है, और क्या हुआ?",
+	"prompt_moment_f2_label": "यह आपके मन में क्यों रह गया",
+
+	"prompt_said_title": "{name} की कही कोई बात जो आपके मन में रह गई",
+	"prompt_said_f1_label": "{name} ने क्या कहा",
+	"prompt_said_f1_hint": "जितना याद हो, उन्हीं शब्दों में",
+	"prompt_said_f2_label": "यह बात कब कही गई, और क्यों मायने रखती है",
+
+	"prompt_counterfactual_title": "कोई बात जो {name} के बिना और मुश्किल हो जाती",
+	"prompt_counterfactual_f1_label": "{name} ने क्या किया",
+	"prompt_counterfactual_f2_label": "इसके बिना क्या हो सकता था",
+
+	"prompt_other_title": "कुछ और",
+	"prompt_other_f1_label": "क्या हुआ",
+	"prompt_other_f2_label": "यह क्यों मायने रखता है",
+
+	"nudge_more_detail": "यह कहाँ की बात है, या लगभग कब की?",
+	"nudge_one_time": "कोई एक मौक़ा जब आपने यह देखा?"
+}

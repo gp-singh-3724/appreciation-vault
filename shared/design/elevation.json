@@ -1,0 +1,34 @@
+{
+  "$authored": "A card reads as an object through a soft, tight shadow and a defined edge — not a 2011 drop shadow (DESIGN.md §3). Offsets and radii are device-independent pixels; argb is an authored 8-digit #AARRGGBB string, written out in full so the generator never has to compute an opacity.",
+  "$widget": "The widget level exists because Glance and WidgetKit cannot render these layers. The widget survives on ground, edge and type; this level is what it degrades FROM, not a promise it keeps (DESIGN.md §9).",
+  "levels": {
+    "none": {
+      "layers": [],
+      "$use": "flat surfaces and every widget surface"
+    },
+    "card": {
+      "layers": [
+        { "kind": "drop",  "x": 0, "y": 1,  "blur": 2,  "spread": 0,   "argb": "#8C000000" },
+        { "kind": "drop",  "x": 0, "y": 18, "blur": 40, "spread": -16, "argb": "#D9000000" },
+        { "kind": "inner", "x": 0, "y": 1,  "blur": 0,  "spread": 0,   "argb": "#0BFFFFFF" }
+      ],
+      "$use": "a card at rest"
+    },
+    "lifted": {
+      "layers": [
+        { "kind": "drop",  "x": 0, "y": 3,  "blur": 4,  "spread": 0,   "argb": "#99000000" },
+        { "kind": "drop",  "x": 0, "y": 28, "blur": 56, "spread": -20, "argb": "#E6000000" },
+        { "kind": "inner", "x": 0, "y": 1,  "blur": 0,  "spread": 0,   "argb": "#0DFFFFFF" }
+      ],
+      "$use": "the card in hand during the reveal, before it settles"
+    },
+    "widget": {
+      "layers": [
+        { "kind": "drop",  "x": 0, "y": 2,  "blur": 3,  "spread": 0,   "argb": "#80000000" },
+        { "kind": "drop",  "x": 0, "y": 20, "blur": 40, "spread": -18, "argb": "#E6000000" },
+        { "kind": "inner", "x": 0, "y": 1,  "blur": 0,  "spread": 0,   "argb": "#0DFFFFFF" }
+      ],
+      "$use": "the widget as drawn in the canvas mock, not as drawn on a home screen"
+    }
+  }
+}
