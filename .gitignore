@@ -29,3 +29,12 @@ supabase/.branches/
 .env
 .env.*
 !.env.example
+
+# Operator artefacts from tools/backup.sh. THIS IS NOT HOUSEKEEPING.
+# `.backups/<stamp>/identity.sql` holds email addresses and GoTrue password
+# hashes; `.media/` is the object store stand-in and holds photos. One
+# `tools/backup.sh` followed by one `git add -A` would put both in history
+# permanently. backup.sh also refuses to write anywhere inside this work tree
+# that git does not ignore, so these two rules are load-bearing, not tidiness.
+.backups/
+.media/

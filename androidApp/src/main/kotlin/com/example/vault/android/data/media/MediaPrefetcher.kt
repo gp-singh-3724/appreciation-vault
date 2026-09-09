@@ -104,7 +104,22 @@ class MediaPrefetcher(
                 )
                 continue
             }
-            val path = blobs.write(target.id, target.mime, bytes)
+            // A full disk fails one blob, not the run. The item stays complete with its warm
+            // placeholder (`DESIGN.md` §10) and the next run picks the blob up again, because
+            // nothing was marked.
+            val path = runCatching { blobs.write(target.id, target.mime, bytes) }.getOrNull()
+            if (path == null) {
+                failed += 1
+                log.warn(
+                    LogEvent.MEDIA_PREFETCH_FAILED,
+                    logFields {
+                        put(LogKey.VAULT_ID, vaultId)
+                        put(LogKey.MEDIA_ID, target.id)
+                        put(LogKey.BYTE_SIZE, target.byteSize)
+                    },
+                )
+                continue
+            }
             db.mediaQueries.markPrefetched(path, clock.now().epochMillis, target.id.value)
             fetched += 1
             log.info(
