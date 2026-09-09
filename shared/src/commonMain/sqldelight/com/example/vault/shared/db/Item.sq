@@ -208,6 +208,23 @@ WHERE vault_id = ?
   AND revealed_at IS NOT NULL AND revealed_at <= ?
 ORDER BY created_at DESC, id DESC;
 
+-- The author this device currently has on a row, filtered by NOTHING — not visibility, not
+-- moderation, not the reveal clock.
+--
+-- Read by SqlDelightLocalStore immediately before a pull upsert, and only for that. A server row
+-- can carry `author_person_id = null` for an item this device attributed to a person only it
+-- knows: `person_insert_self` in 0002_rls.sql means the owner cannot create an accountless
+-- contributor server-side, so the name the owner typed into "Who wrote it" lives in a local-only
+-- `person` row and is deliberately never pushed (androidApp .../data/LocalOnly.kt). Without this
+-- read, `upsertItemFromServer`'s DO UPDATE would write that null back over the local id, and the
+-- `denormaliseAuthors` pass that follows in the same transaction would then null
+-- `author_display_name` from it — so the attribution the owner typed would survive until the next
+-- sync and then vanish, silently, with the item still there.
+--
+-- Unfiltered on purpose: an archived or hidden item is still the same person's words.
+selectLocalAuthorPersonId:
+SELECT author_person_id FROM item WHERE id = ? AND author_person_id IS NOT NULL;
+
 -- The archive drawer. Still readable, on purpose: archived is out of rotation, not destroyed.
 selectArchived:
 SELECT * FROM item

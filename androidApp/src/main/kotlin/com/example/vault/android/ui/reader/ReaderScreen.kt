@@ -76,15 +76,31 @@ import kotlinx.coroutines.launch
  *   that was written rather than a piece of interface.
  * - **No counter.** The artboard's `"1 of 6"` is a canvas placeholder; what ships is the stack
  *   of marks and, for TalkBack, position spelled in words.
+ *
+ * ### Three faces, and [thread] is nullable for the same reason `VaultLoad` has three values
+ *
+ * A null [thread] is *"the host has not answered this arrival yet"*; a thread with no cards is
+ * *"the host looked and there is nothing"*. Only the second is [ReaderEnd]. Collapsing them is
+ * the cold-start bug from `VaultScreens.Home` in its second home: serving one item is a local
+ * query and a photo decode, not a free call, and this screen used to render *"That is all of
+ * them."* into that gap — a definitive sentence about a vault nothing had read, said to somebody
+ * who has just asked to be shown something. Worse on a second arrival, where `VaultContent.thread`
+ * still holds the **previous** card until the new one lands, so the reader answered a fresh
+ * request with the message it had already shown.
  */
 @Composable
 fun ReaderScreen(
-    thread: ReaderThread,
+    thread: ReaderThread?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onSurfacingOutcome: (ItemId, SurfacingOutcome) -> Unit = { _, _ -> },
 ) {
     val colours = palette()
+    // Nothing has answered yet. NOT the end of the thread — see [ReaderWaiting].
+    if (thread == null) {
+        ReaderWaiting(onBack = onBack, modifier = modifier)
+        return
+    }
     val cards = thread.cards
     if (cards.isEmpty()) {
         ReaderEnd(thread = thread, onBack = onBack, modifier = modifier)
@@ -344,6 +360,26 @@ private fun MarkStack(total: Int, position: Int) {
 }
 
 private const val MAX_MARKS = 12
+
+/**
+ * The face of the reader before the host has answered.
+ *
+ * The ground and the way back, and not one word. It is the vault's own quiet ground
+ * with a back affordance: the same reasoning — `DESIGN.md` §13 leaves this app no progress chrome,
+ * and any sentence at all here would be a claim about a request nothing has finished — plus the
+ * one thing the vault's own quiet ground does not need, which is a way out. A screen that says
+ * nothing must still be leaveable by tapping, not only by the system gesture.
+ *
+ * No eyebrow either: the title belongs to the thread being served, and the only title available
+ * while waiting is the one from the *last* thread. Saying the previous person's name over an
+ * empty screen is worse than saying nothing.
+ */
+@Composable
+private fun ReaderWaiting(onBack: () -> Unit, modifier: Modifier = Modifier) {
+    VaultScreen(modifier = modifier, verticalArrangement = Arrangement.Top) {
+        VaultTopBar(eyebrow = null, leading = backAction(onBack))
+    }
+}
 
 /** The end of a thread. No confetti, no "well done" — `DESIGN.md` §6 and §13. */
 @Composable

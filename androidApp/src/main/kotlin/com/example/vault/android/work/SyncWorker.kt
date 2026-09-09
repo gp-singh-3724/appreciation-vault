@@ -51,6 +51,11 @@ class SyncWorker(
 
             SyncResult.NotSignedIn -> Result.success()
 
+            // The session belongs to another vault, so there was nothing this run could legally
+            // send. Waiting does not change that — only a reconciliation does — and the outbox is
+            // untouched and still queued. Success, for the same reason as not being signed in.
+            SyncResult.VaultNotTheSession -> Result.success()
+
             is SyncResult.Transient -> Result.retry()
 
             is SyncResult.Rejected -> Result.failure()

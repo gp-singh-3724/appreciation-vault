@@ -1,5 +1,6 @@
 package com.example.vault.android.ui.preview
 
+import com.example.vault.VaultLoad
 import com.example.vault.android.ui.model.CrisisResource
 import com.example.vault.android.ui.model.OccurredOn
 import com.example.vault.android.ui.model.PersonRow
@@ -153,6 +154,15 @@ object Fixtures {
             availability = "Any time, day or night",
             dial = "14416",
         ),
+        // The long-number case, which is the one that goes wrong: `dial` is the `tel:` payload
+        // and `reachDisplay` is what a person reads and what TalkBack says.
+        CrisisResource(
+            name = "The Trevor Project",
+            description = "For young LGBTQ people, and for anyone who loves one.",
+            availability = "Any time, day or night",
+            dial = "18664887386",
+            reachDisplay = "1-866-488-7386",
+        ),
         CrisisResource(
             name = "Shout",
             description = "If talking out loud is too much, this one is by text.",
@@ -167,10 +177,19 @@ object Fixtures {
         ),
     )
 
-    val empty = VaultContent(hasAnything = false, voices = Voices(0))
+    /** The database answered and there is nothing. Not the same state as [unread]. */
+    val empty = VaultContent(load = VaultLoad.EMPTY, voices = Voices(0))
+
+    /**
+     * The first second or three of a cold start: nothing has been read yet.
+     *
+     * A fixture for it exists because it is a state a screen has to render and got wrong for a
+     * long time — it is not "empty with the data missing", it is the quiet ground.
+     */
+    val unread = VaultContent(load = VaultLoad.UNKNOWN, voices = Voices(0))
 
     val seeded = VaultContent(
-        hasAnything = true,
+        load = VaultLoad.HAS_ITEMS,
         voices = Voices(6),
         thread = thread,
         people = people,

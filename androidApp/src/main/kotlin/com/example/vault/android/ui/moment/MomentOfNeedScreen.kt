@@ -75,10 +75,26 @@ fun MomentOfNeedScreen(
     ) {
         // Quiet, unlabelled routes to everything else in the app. They sit where a title bar
         // would and carry no fill, so the screen still reads as one affordance.
+        //
+        // "The people who wrote" is drawn only when somebody has. A vault the owner seeded
+        // alone — `FEATURES.md` §1.1's second front door, and the whole point of the wide vault
+        // — has items and no contributors, and this screen already says so two lines below in
+        // [VaultCopy.MOMENT_NOTHING_YET]: *"Nothing has been written for you yet."* Drawing the
+        // route to a directory of nobody underneath that sentence is the empty state's
+        // `onWriteForSomeoneElse` defect in a second place: a fully styled tap target that opens
+        // a heading, a reassurance about words that do not exist, and no rows. Rendered is not
+        // the same as works, and on this screen a tap that appears to fail costs somebody who
+        // had one decision in them.
+        //
+        // Decided from [voices] rather than from a nullable callback, unlike the empty state's
+        // row: this is not "no build has a destination for it" but "there is nobody to list",
+        // which is a fact about the vault that this screen is already holding and rendering. A
+        // caller cannot get it wrong because a caller is not asked.
         VaultTopBar(
             eyebrow = null,
-            trailing = listOf(
-                TopBarAction(VaultIcon.PEOPLE, VaultCopy.MOMENT_PEOPLE, onOpenPeople),
+            trailing = listOfNotNull(
+                TopBarAction(VaultIcon.PEOPLE, VaultCopy.MOMENT_PEOPLE, onOpenPeople)
+                    .takeUnless { voices.isNone },
                 TopBarAction(VaultIcon.PLUS, VaultCopy.MOMENT_ADD, onAdd),
             ),
         )

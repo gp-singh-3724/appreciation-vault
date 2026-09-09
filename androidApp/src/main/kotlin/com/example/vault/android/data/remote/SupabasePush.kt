@@ -1,5 +1,6 @@
 package com.example.vault.android.data.remote
 
+import com.example.vault.android.data.LocalOnly
 import com.example.vault.shared.model.ClientEventId
 import com.example.vault.shared.model.Item
 import com.example.vault.shared.model.RelationshipState
@@ -279,6 +280,19 @@ class SupabasePush(
      *
      * `Prefer: resolution=ignore-duplicates` makes a replayed create idempotent on `id`, which is
      * what lets a create sit in the outbox across a crash without becoming two items.
+     *
+     * ### `author_person_id` is dropped when it names a person only this device knows
+     *
+     * `VaultRepository.localContributorNamed` mints a `person` row for a name the owner typed into
+     * "Who wrote it", because `0002_rls.sql`'s `person_insert_self` policy means the owner cannot
+     * create that person server-side and there is no owner-facing endpoint that would
+     * (see [LocalOnly]). `public.item.author_person_id` is
+     * `references public.person (id) on delete restrict`, so sending such an id is a foreign-key
+     * violation — a `400`, which [classify] reads as `INVALID`, which **drops the create**. The
+     * owner's item would then live on one phone and nowhere else, which is precisely the class of
+     * silent loss this path exists to avoid. The column is nullable and no constraint ties it to
+     * `authored_by_owner`, so omitting it sends exactly the row this build sent before local
+     * contributors existed, and the name stays where it can be read: on this device.
      */
     private suspend fun createItem(item: Item): HttpResponse =
         http.post("${config.restUrl}/item") {
@@ -292,7 +306,9 @@ class SupabasePush(
                         put("id", item.id.value)
                         put("vault_id", item.vaultId.value)
                         put("type", item.type.wireName)
-                        item.authorPersonId?.let { put("author_person_id", it.value) }
+                        item.authorPersonId
+                            ?.takeUnless { LocalOnly.isLocal(it) }
+                            ?.let { put("author_person_id", it.value) }
                         put("authored_by_owner", item.authoredByOwner)
                         put("provenance", item.provenance.wireName)
                         item.body?.let { body ->

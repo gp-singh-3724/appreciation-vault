@@ -117,7 +117,11 @@ private fun CrisisRow(resource: CrisisResource, onUse: () -> Unit) {
         resource.sms != null -> VaultIcon.SPEECH
         else -> VaultIcon.LINK
     }
-    val reach = resource.dial ?: resource.sms ?: resource.url.orEmpty()
+    // What the row *says*, which is not what the dialer is handed. A `tel:` payload is a digit
+    // run; a person reading it — or hearing TalkBack read it — needs it grouped. `reachDisplay`
+    // carries the authored form when there is one; a short code or a URL needs none.
+    val reach = resource.reachDisplay?.takeIf { it.isNotBlank() }
+        ?: resource.dial ?: resource.sms ?: resource.url.orEmpty()
 
     Row(
         Modifier

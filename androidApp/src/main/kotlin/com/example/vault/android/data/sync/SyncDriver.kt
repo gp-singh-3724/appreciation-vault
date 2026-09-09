@@ -23,6 +23,15 @@ sealed class SyncResult {
     /** Nothing was wrong; there was just nobody signed in. */
     data object NotSignedIn : SyncResult()
 
+    /**
+     * There is a session, and it belongs to a **different vault** than the one this device has
+     * open. Nothing was sent and nothing was fetched.
+     *
+     * See [SyncDriver.ownsVault]. Like [NotSignedIn] this is not a failure and not something to
+     * back off from: the vault reads from SQLite either way, and the outbox is still there.
+     */
+    data object VaultNotTheSession : SyncResult()
+
     /** Transient. Come back. */
     data class Transient(val cause: String) : SyncResult()
 
@@ -61,6 +70,34 @@ class SyncDriver(
     private val clock: Clock,
     private val hasSession: suspend () -> Boolean,
     /**
+     * Whether the current session is a session **for this vault**.
+     *
+     * ### What this is protecting
+     *
+     * `AuthController.identityOrCreateLocal` mints a device-local `VaultIdentity` so that a phone
+     * with no account still opens a real vault (`TECH.md` C1). The items the owner writes into it
+     * carry that local `vault_id`, and so do the `outbox` rows queued beside them. When that owner
+     * later signs in, the auth layer resolves — or provisions — the **server's** vault and writes
+     * it over the cached identity, while this graph stays bound for the life of the process to the
+     * vault it opened with.
+     *
+     * Draining the outbox at that point sends the owner's items to a vault the server has never
+     * heard of. PostgREST answers 4xx (RLS, or the vault's foreign key), `SupabasePush.classify`
+     * reads that as `INVALID`, and `drainOutbox` **settles the op as dropped** — permanently, with
+     * no retry and nothing said. That is the precise failure `SupabasePushAuthorTest` was written
+     * to prevent for a person id, arriving instead by way of a vault id.
+     *
+     * So a run that would push into the wrong vault does not happen. Nothing is lost: the ops stay
+     * queued exactly as they are, which is what a reconciliation — migrating the local rows onto
+     * the server's vault id, the migration `AuthController.identityOrCreateLocal`'s own note asks
+     * for — will need them to be. Until that exists, sync on such a device is off, and off is
+     * strictly better than dropping.
+     *
+     * Null-vault sessions do **not** stop a run: `AuthState.SignedIn` may carry a null identity,
+     * and "unknown" is not evidence of a mismatch.
+     */
+    private val ownsVault: suspend () -> Boolean = { true },
+    /**
      * Called once at the top of every run, before anything is sent.
      *
      * The transport needs to know where a run begins: the vault row and the person set have no
@@ -73,6 +110,14 @@ class SyncDriver(
 
     suspend fun runOnce(): SyncResult {
         if (!hasSession()) return SyncResult.NotSignedIn
+        // Before anything is sent, and before the outbox is even read. See [ownsVault].
+        if (!ownsVault()) {
+            log.warn(
+                LogEvent.SYNC_PUSH_REJECTED,
+                logFields { put(LogKey.VAULT_ID, vaultId) },
+            )
+            return SyncResult.VaultNotTheSession
+        }
 
         return try {
             onRunStart()

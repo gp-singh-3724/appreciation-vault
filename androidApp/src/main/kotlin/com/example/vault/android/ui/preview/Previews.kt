@@ -38,13 +38,13 @@ private const val DAY = Configuration.UI_MODE_NIGHT_NO
 @Preview(name = "Empty · dark", widthDp = PHONE_WIDTH, heightDp = PHONE_HEIGHT, uiMode = NIGHT)
 @Composable
 private fun EmptyDark() = VaultTheme {
-    EmptyStateScreen(onSeed = {}, onWriteForSomeoneElse = {})
+    EmptyStateScreen(onSeed = {}, onWriteForSomeoneElse = null)
 }
 
 @Preview(name = "Empty · light", widthDp = PHONE_WIDTH, heightDp = PHONE_HEIGHT, uiMode = DAY)
 @Composable
 private fun EmptyLight() = VaultTheme {
-    EmptyStateScreen(onSeed = {}, onWriteForSomeoneElse = {})
+    EmptyStateScreen(onSeed = {}, onWriteForSomeoneElse = null)
 }
 
 @Preview(
@@ -56,6 +56,27 @@ private fun EmptyLight() = VaultTheme {
 )
 @Composable
 private fun EmptyHuge() = VaultTheme {
+    EmptyStateScreen(onSeed = {}, onWriteForSomeoneElse = null)
+}
+
+/**
+ * The same screen once the gift route has a destination — the four-row layout, at the scale
+ * that breaks first.
+ *
+ * The three previews above pass `null` because that is what the app actually renders today: the
+ * collection flow lives on the web and this build carries no origin for it, so the row and its
+ * rule are not drawn (`ui.vaultScreens`). This one keeps the fuller layout under a 200% check so
+ * that the row's return is not the moment the screen is first measured at large type.
+ */
+@Preview(
+    name = "Empty · gift route · 200% type",
+    widthDp = PHONE_WIDTH,
+    heightDp = PHONE_HEIGHT,
+    uiMode = NIGHT,
+    fontScale = 2.0f,
+)
+@Composable
+private fun EmptyWithGiftRouteHuge() = VaultTheme {
     EmptyStateScreen(onSeed = {}, onWriteForSomeoneElse = {})
 }
 
@@ -145,6 +166,26 @@ private fun MomentLight() = VaultTheme {
 private fun MomentHuge() = VaultTheme {
     MomentOfNeedScreen(
         voices = Voices(1),
+        onAskForOne = {},
+        onOpenCrisis = {},
+        onAdd = {},
+        onOpenPeople = {},
+    )
+}
+
+/**
+ * The vault somebody seeded alone: items, and nobody has written.
+ *
+ * `FEATURES.md` §1.1's second front door, and the state every other preview on this screen
+ * skipped — all three above pass a non-zero [Voices], which is why the top bar shipped drawing a
+ * route to "The people who wrote" underneath the sentence *"Nothing has been written for you
+ * yet."* The people affordance must be **absent** here; the add affordance stays.
+ */
+@Preview(name = "Moment · nobody has written", widthDp = PHONE_WIDTH, heightDp = PHONE_HEIGHT, uiMode = NIGHT)
+@Composable
+private fun MomentOwnMaterialOnly() = VaultTheme {
+    MomentOfNeedScreen(
+        voices = Voices(0),
         onAskForOne = {},
         onOpenCrisis = {},
         onAdd = {},
@@ -247,6 +288,17 @@ private fun ComposerHuge() = VaultTheme {
 @Composable
 private fun PeopleDark() = VaultTheme {
     PeopleScreen(people = Fixtures.people, onOpenPerson = {}, onBack = {})
+}
+
+/**
+ * The list emptied underneath somebody standing on it — a sync that removed the last
+ * relationship. The lead sentence is a promise about words that are no longer there, so it is
+ * replaced rather than printed above nothing.
+ */
+@Preview(name = "People · nobody", widthDp = PHONE_WIDTH, heightDp = PHONE_HEIGHT, uiMode = NIGHT)
+@Composable
+private fun PeopleNobody() = VaultTheme {
+    PeopleScreen(people = emptyList(), onOpenPerson = {}, onBack = {})
 }
 
 /** The case the whole screen exists for: a contributor who has died. */

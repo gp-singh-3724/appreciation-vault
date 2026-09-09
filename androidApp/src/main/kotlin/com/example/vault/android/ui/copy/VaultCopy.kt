@@ -120,6 +120,21 @@ object VaultCopy {
         "Whatever you choose here, their words stay in your vault. Nothing is deleted and " +
             "nothing is lost."
 
+    /**
+     * What this screen says when the list is empty.
+     *
+     * [PEOPLE_LEAD] is a promise about other people's words — *"their words stay in your vault"*
+     * — and reading it above no rows at all is a reassurance about something that does not
+     * exist. The route here is not drawn while nobody has written (`MomentOfNeedScreen`), so the
+     * only way to see this is the list emptying underneath somebody standing on it: a sync that
+     * removed the last relationship, on the same screen where the person-controls step already
+     * closes itself when its person goes away.
+     *
+     * A statement, not a nudge. `DESIGN.md` §13 forbids re-engagement copy, so this says what is
+     * true and stops — no invitation to go and get some, no count of what is missing.
+     */
+    const val PEOPLE_NONE_YET = "Nobody has written yet. When somebody does, they will be here."
+
     const val PERSON_READ = "Read their words"
 
     const val PERSON_PLACEMENT_TITLE = "Where their words sit"

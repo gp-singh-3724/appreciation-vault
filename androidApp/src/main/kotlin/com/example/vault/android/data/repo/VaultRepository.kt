@@ -3,6 +3,7 @@ package com.example.vault.android.data.repo
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.coroutines.mapToOneOrNull
+import com.example.vault.android.data.LocalOnly
 import com.example.vault.android.data.db.VaultItem
 import com.example.vault.android.data.db.VaultPhoto
 import com.example.vault.android.data.db.exportItemOf
@@ -20,6 +21,7 @@ import com.example.vault.shared.model.Item
 import com.example.vault.shared.model.ItemId
 import com.example.vault.shared.model.PersonId
 import com.example.vault.shared.model.QuietHours
+import com.example.vault.shared.model.RelationshipKind
 import com.example.vault.shared.model.RelationshipState
 import com.example.vault.shared.model.SurfacingChannel
 import com.example.vault.shared.model.SurfacingEvent
@@ -44,6 +46,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -86,13 +89,34 @@ class VaultRepository(
      *
      * A reveal fires by the *clock*, not by a sync, so a query bound to a `now` captured at
      * subscription time would keep a birthday message hidden until something else happened to
-     * invalidate the query. The worker pulses this at the top of every sync and the app pulses it
-     * on resume; both are cheap because the underlying query is indexed.
+     * invalidate the query. The worker pulses this after every sync and the app pulses it on
+     * resume; both are cheap because the underlying query is indexed.
+     *
+     * Because this is a *captured* instant rather than a live clock read, it is not enough on its
+     * own: a row this repository writes is stamped `revealed_at` from the clock as it reads at
+     * write time, which is by construction later than the instant the readable queries are still
+     * bound to. Every local write that stamps a reveal therefore has to move this itself — see
+     * [advanceNowTo] and its one call site in [addOwnItem]. Table-change notifications from
+     * SQLDelight re-run the query but cannot fix the *bound value*, which is why the row would
+     * otherwise stay invisible however many times the query re-ran.
      */
     private val now = MutableStateFlow(clock.now())
 
+    /** Re-evaluate every reveal predicate against the clock as it reads right now. */
     fun refreshNow() {
-        now.value = clock.now()
+        advanceNowTo(clock.now())
+    }
+
+    /**
+     * Move the reveal instant to [instant] unless it is already at or past it.
+     *
+     * Forward only. A wall clock that is corrected backwards — NTP, a manual change, a timezone
+     * database update — must not un-reveal a message the owner has already been shown, and
+     * callers pass an instant they have read from [clock], so this can only ever bring a reveal
+     * that has genuinely fired into view and never fire one early.
+     */
+    private fun advanceNowTo(instant: Timestamp) {
+        now.update { current -> if (instant.epochMillis > current.epochMillis) instant else current }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -331,7 +355,9 @@ class VaultRepository(
      * own in anything shown unprompted.
      *
      * The row is `approved` and revealed immediately, because there is no organizer and no clock
-     * standing between the owner and something they wrote themselves.
+     * standing between the owner and something they wrote themselves. **"Revealed immediately"
+     * is a claim about the reader, not just about the column** — see [advanceNowTo] below, which
+     * is what makes it true.
      */
     suspend fun addOwnItem(item: Item) = withContext(io) {
         val at = clock.now()
@@ -372,6 +398,94 @@ class VaultRepository(
             db.itemQueries.denormaliseAuthors(vaultId.value)
             outbox.enqueueCreate(ClientEventId(uuids.newUuid()), item, at)
         }
+        // The reveal this row was stamped with has already fired, so the reader has to be looking
+        // at an instant that includes it. `now` was captured when this repository was constructed
+        // — when the vault opened — and `revealed_at` here is a clock read from a moment ago, so
+        // `revealed_at <= ?` in selectReadable is FALSE for the note the owner just kept. Without
+        // this line it stays false through `hasContent`, `readingOrder` and `item()` until
+        // something unrelated pulses the clock (MainActivity.onResume, or a sync), and neither of
+        // those runs while the composer is on screen: the owner keeps a note, lands back on a
+        // vault that still says "There is nothing here yet", and reads it as the note being lost.
+        //
+        // After the transaction, not inside it: until the commit the row is not visible to the
+        // read connection, so a subscriber woken any earlier would re-run the query and still
+        // find nothing.
+        advanceNowTo(at)
+    }
+
+    /**
+     * A name the owner typed, as a [PersonId] an item can actually be attributed to.
+     *
+     * The saved-message composer asks "Who wrote it" under the promise *"These are their words,
+     * not yours. The vault keeps that difference"*. Keeping that difference needs somewhere for
+     * the name to live: `item` has no free-text author column, and `denormaliseAuthors` resolves
+     * `author_display_name` from `person` by `author_person_id`. So the name becomes a `person`
+     * row and a `relationship` row — which is not a workaround but the model's own answer,
+     * `FEATURES.md` §3: *"may exist with no account — a contributor who never signed up is still a
+     * Person"*.
+     *
+     * Both rows in one transaction, because `selectContributors` is a join over the pair: a person
+     * with no relationship is invisible to the People screen, and a relationship with no person is
+     * a row the join drops. Half of this landing is a name that exists and cannot be seen.
+     *
+     * The id is minted through [LocalOnly] and never reaches the server — see that object for the
+     * RLS policy that makes it impossible for the owner to create this person server-side, and for
+     * exactly what is given up as a result.
+     *
+     * ### Reuse, and its deliberate limit
+     *
+     * Three messages kept from Aunt Rina are one person, not three, so an existing **local**
+     * contributor with the same name (trimmed, case-insensitive) is reused. A *synced* person who
+     * happens to share the name is **not** — matching a real contributor on a string would let a
+     * typo attach the owner's screenshot to someone who never wrote it, and blocking that person
+     * would then tombstone an item they had nothing to do with (`FEATURES.md` §4.6). A name is not
+     * an identity; only the server issuing an id is.
+     */
+    suspend fun localContributorNamed(name: String): PersonId? = withContext(io) {
+        val display = name.trim()
+        if (display.isEmpty()) return@withContext null
+
+        val existing = db.partyQueries.selectContributors(vaultId.value)
+            .executeAsList()
+            .firstOrNull {
+                LocalOnly.isLocalPersonId(it.id) && it.display_name.equals(display, true)
+            }
+        if (existing != null) return@withContext PersonId(existing.id)
+
+        val minted = LocalOnly.personId(uuids.newUuid())
+        db.transaction {
+            db.partyQueries.upsertPerson(
+                id = minted.value,
+                display_name = display,
+                // The schema's own defaults, and both are a refusal to guess. Nothing in v1 fires
+                // in a *contributor's* zone — reveals fire in the recipient's (`TECH.md` §3.1) —
+                // and stamping this phone's zone and language onto a person the owner merely named
+                // would assert two facts about them that nobody has stated.
+                timezone = UNKNOWN_TIMEZONE,
+                locale = UNKNOWN_LOCALE,
+                // She never signed up. That is the whole point of the row existing.
+                has_account = false,
+            )
+            db.partyQueries.upsertRelationship(
+                vault_id = vaultId.value,
+                person_id = minted.value,
+                kind = RelationshipKind.CONTRIBUTOR.wireName,
+                state = RelationshipState.ACTIVE.wireName,
+                permissions = "",
+                // The bereavement and estrangement control starts where every contributor's does.
+                // The owner can turn it off per person from the People screen the moment this row
+                // makes her visible there.
+                surfaceable_unprompted_default = true,
+                // A SYNC CURSOR STAMP, and only the server writes one. Zero means "never stamped",
+                // so if this vault ever does learn a real person by this name, the pull that
+                // carries them wins the upsert instead of losing to a local clock.
+                updated_at = NEVER_STAMPED,
+            )
+        }
+        // No `denormaliseAuthors` here: nothing points at a person minted a line ago. The item
+        // that will is written by [addOwnItem], which runs the pass itself inside its own
+        // transaction — so the name lands on the row in the same commit as the row.
+        minted
     }
 
     /**
@@ -430,6 +544,17 @@ class VaultRepository(
                 .asFlow()
                 .mapToList(io)
         }
+
+    private companion object {
+        /** `person.timezone` is NOT NULL and the schema's own default. See the call site. */
+        const val UNKNOWN_TIMEZONE = "UTC"
+
+        /** `person.locale` is NOT NULL and the schema's own default. See the call site. */
+        const val UNKNOWN_LOCALE = "en"
+
+        /** `updated_at` is a sync cursor stamp; only `app.stamp()` writes one. */
+        const val NEVER_STAMPED = 0L
+    }
 }
 
 /** A person who has written, as the per-person screen needs them. */

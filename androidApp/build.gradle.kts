@@ -38,6 +38,28 @@ android {
         // Stage 2 retrofit). `resourceConfigurations` is deliberately NOT restricted: the
         // moment it is, a Hindi device silently falls back to English.
         vectorDrawables.useSupportLibrary = false
+
+        // src/androidTest — the suite that runs on a real device. See `testOptions` below.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    testOptions {
+        // ONE PROCESS PER TEST METHOD, and it is load-bearing.
+        //
+        // The bug this whole suite exists for was a note that could be written, "kept", and
+        // silently lost. Proving it is not lost means reading it back after the process that
+        // wrote it is gone — and instrumentation runs *inside* the app process, so a test cannot
+        // restart the app it lives in. The Orchestrator can: it drives each `@Test` from a
+        // separate Instrumentation instance in a fresh process.
+        //
+        // `clearPackageData` is deliberately NOT set. The default (false) keeps
+        // `/data/data/com.example.vault` across methods, which is exactly the point: the vault
+        // written by one method is the vault the next method opens from cold.
+        //
+        // It also gives every method a fresh `VaultDataGraph` — that object is a
+        // first-caller-wins process singleton, so without this, one test opening the database
+        // would decide which file every later test in the run reads.
+        execution = "ANDROIDX_TEST_ORCHESTRATOR"
     }
 
     buildFeatures {
@@ -194,4 +216,29 @@ dependencies {
     testImplementation(libs.sqldelight.sqlite.driver)
     testImplementation(libs.ktor.client.mock)
     testImplementation(libs.kotlinx.coroutines.test)
+
+    // ── the suite that runs on a device (src/androidTest) ─────────────────────────────────
+    //
+    // Everything the JVM suite above cannot see. It is not a duplicate layer: a unit test
+    // cannot observe a CompositionLocal wired to a no-op action, SQLCipher actually opening an
+    // encrypted file, or a value surviving a process restart — and all three of those shipped
+    // broken while 135 JVM tests were green.
+    //
+    // Versions come from the catalog and the compose ones are pinned to 1.11.4, the same train
+    // the block above is held at. A newer ui-test artifact pulls newer compose transitively and
+    // the build then fails on `minCompileSdk 37`, which is the same trap documented at length up
+    // there.
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.espresso.core)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
+
+    // The empty host Activity `createComposeRule()` needs. It contributes a manifest entry, so
+    // it has to be on the app under test rather than on the test APK.
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+
+    // The per-method process isolation `testOptions.execution` above asks for. `androidTestUtil`
+    // is an APK Gradle installs beside the two others; it is not on any compile classpath.
+    androidTestUtil(libs.androidx.test.orchestrator)
 }

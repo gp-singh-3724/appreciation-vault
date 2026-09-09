@@ -3,6 +3,8 @@ package com.example.vault.android.auth
 import android.content.Context
 import com.example.vault.android.auth.AuthLog.AuthEvent
 import com.example.vault.android.auth.AuthLog.AuthField
+import com.example.vault.shared.model.PersonId
+import com.example.vault.shared.model.VaultId
 import com.example.vault.shared.model.Timestamp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,6 +83,37 @@ class AuthController(
      * first time something actually needs one ([accessToken]). Refreshing eagerly at launch would
      * put a round trip in front of the 3am screen for no benefit.
      */
+    /**
+     * The vault this device holds, creating a LOCAL-ONLY one if it has never held any.
+     *
+     * WHY THIS EXISTS
+     * ---------------
+     * [AuthState]'s own KDoc says "SignedOut is a working state, not an error state... Any code
+     * that treats SignedOut as a login wall has broken the product's central requirement", and
+     * the sign-in screen promises the user in as many words: "Your vault already works on this
+     * phone without an account."
+     *
+     * Both were false. `AppSession.adopt` returned early when there was no [VaultIdentity], so
+     * the data graph was never installed, every vault action fell back to a no-op, and SQLCipher
+     * never opened a database. Found by running the app on an emulator: a note could be written
+     * and "kept", and it silently vanished. No unit test could see it — all 135 are JVM tests
+     * and the failure is in composition-local wiring.
+     *
+     * A device-local vault id makes the promise true. It is generated here, sealed into the same
+     * Keystore-backed store as everything else, and is a real vault the local SQLCipher database
+     * belongs to. Signing in later adds sync and a server copy; it does not create the vault.
+     *
+     * NOTE for whoever wires reconciliation: if a server identity later arrives with a DIFFERENT
+     * vaultId, the local rows must be migrated onto it rather than dropped. Losing a message
+     * someone wrote is the one failure this product cannot have.
+     */
+    suspend fun identityOrCreateLocal(): VaultIdentity = withContext(Dispatchers.IO) {
+        store.readIdentity() ?: VaultIdentity(
+            personId = PersonId(java.util.UUID.randomUUID().toString()),
+            vaultId = VaultId(java.util.UUID.randomUUID().toString()),
+        ).also { store.writeIdentity(it) }
+    }
+
     suspend fun restore(): AuthState = withContext(Dispatchers.IO) {
         val identity = store.readIdentity()
         val session = store.readSession()

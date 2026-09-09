@@ -113,7 +113,12 @@ object VaultDatabaseFactory {
 
         override fun onConfigure(db: SupportSQLiteDatabase) {
             super.onConfigure(db)
-            db.execSQL("PRAGMA journal_mode = WAL")
+            // `PRAGMA journal_mode` RETURNS A ROW (the mode it settled on). SQLCipher routes
+            // execSQL through executeForChangedRowCount, which throws on any statement that
+            // produces a result set: "Queries can be performed using SQLiteDatabase query or
+            // rawQuery methods only." That threw on every cold start and killed the process
+            // before the first frame. It must go through query().
+            db.query("PRAGMA journal_mode = WAL").use { it.moveToFirst() }
             db.execSQL("PRAGMA foreign_keys = ON")
         }
     }

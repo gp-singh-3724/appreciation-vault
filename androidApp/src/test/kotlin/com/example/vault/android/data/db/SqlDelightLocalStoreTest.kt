@@ -1,5 +1,6 @@
 package com.example.vault.android.data.db
 
+import com.example.vault.android.data.LocalOnly
 import com.example.vault.android.data.db.TestVault.VAULT
 import com.example.vault.shared.model.MediaRef
 import com.example.vault.shared.model.MediaId
@@ -183,6 +184,75 @@ class SqlDelightLocalStoreTest {
             "a blocked author's items are not surfacing candidates",
         )
     }
+
+    /**
+     * The pull that would have undone the attribution the owner typed.
+     *
+     * A name typed into "Who wrote it" becomes a local-only `person` row, because
+     * `person_insert_self` in `0002_rls.sql` means the owner cannot create an accountless
+     * contributor server-side. `SupabasePush.createItem` therefore omits the id — sending it would
+     * be a foreign-key violation, a `400`, an `INVALID`, and a **dropped create**, losing the item
+     * server-side altogether. The server consequently holds `author_person_id = null` for that
+     * item and hands it straight back on the next pull.
+     *
+     * Written back over the local id, that null would take the name with it: `denormaliseAuthors`
+     * runs in the same transaction and resolves `author_display_name` **from**
+     * `author_person_id`. The owner would have seen the attribution until the next sync, and then
+     * not — silently, with the item still there.
+     */
+    @Test
+    fun `a pull cannot null out a person only this device knows`() {
+        val itemId = "aaaaaaaa-0000-0000-0000-000000000009"
+        val local = LocalOnly.personId("77777777-7777-7777-7777-777777777777")
+
+        // What the composer wrote: a local person, a relationship, and the item pointing at her.
+        db.partyQueries.upsertPerson(local.value, "Aunt Rina", "UTC", "en", false)
+        db.partyQueries.upsertRelationship(
+            VAULT.value, local.value, "contributor", "active", "", true, 0L,
+        )
+        store.transaction {
+            upsertVault(TestVault.vault())
+            upsertItem(TestVault.item(itemId).copy(authorPersonId = local))
+        }
+        assertEquals(local.value to "Aunt Rina", author())
+
+        // The same item coming back off the wire, as the server actually holds it.
+        store.transaction {
+            upsertItem(TestVault.item(itemId).copy(authorPersonId = null, updatedAt = Timestamp(2_000L)))
+        }
+
+        assertEquals(
+            local.value to "Aunt Rina",
+            author(),
+            "the server has nothing to say about a person it has never heard of",
+        )
+    }
+
+    /** A server row that genuinely un-attributes an item still applies. */
+    @Test
+    fun `a pull does clear an author the server itself issued`() {
+        val itemId = "aaaaaaaa-0000-0000-0000-00000000000a"
+        store.transaction {
+            upsertVault(TestVault.vault())
+            upsertPerson(TestVault.person(name = "Alice"))
+            upsertRelationship(TestVault.relationship())
+            upsertItem(TestVault.item(itemId))
+        }
+        assertEquals(TestVault.ALICE.value to "Alice", author())
+
+        store.transaction {
+            upsertItem(TestVault.item(itemId).copy(authorPersonId = null, updatedAt = Timestamp(2_000L)))
+        }
+
+        assertEquals(null to null, author())
+    }
+
+    /** `author_person_id` and `author_display_name` off the one readable row. */
+    private fun author(): Pair<String?, String?> =
+        db.itemQueries.selectReadable(VAULT.value, Long.MAX_VALUE) { _, _, _, authorId, _, _, _, _,
+            _, _, _, _, _, _, _, _, _, _, _, _, _, _, name, _, _, _, _, _, _ ->
+            authorId to name
+        }.executeAsOne()
 
     @Test
     fun `media counts and cover land on the item`() {

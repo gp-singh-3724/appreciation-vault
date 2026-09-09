@@ -98,11 +98,27 @@ private fun DrawScope.drawIcon(icon: VaultIcon, tint: Color) {
             path.moveTo(8f, 12f); path.lineTo(16f, 12f)
             path.moveTo(8f, 16f); path.lineTo(13f, 16f)
         }
+        // A flag on a staff. This one is a **constitutional** path, not a stylistic one.
+        //
+        // What it replaced was three stepped bars standing on a baseline — a bar chart, drawn
+        // beside the words "Note something you did / Something you were proud of". `DESIGN.md`
+        // §13 puts counters, streaks and badges first on the list of things that destroy this
+        // product: a number turns love into a score. The copy is scrupulous about it (`VaultCopy`
+        // contains no numerals at all, and `Voices.position` says "The only one" rather than
+        // "1 of 4"), which made the one measuring glyph in the set louder, not quieter.
+        //
+        // A flag marks a day; it does not measure one. Nothing here repeats, and nothing rests on
+        // an axis, so there is no series for the eye to read a quantity out of.
+        //
+        // NOTE: `design/Empty.dc.html` and `design/AddYourOwn.dc.html` still carry the old chart
+        // glyph (`M4 20h16 · M6 16V9 M12 16V5 M18 16v-4`). The artboards are outside this
+        // module; they need the same correction, or the file header's claim that these paths are
+        // the artboards' paths stops being true for this icon.
         VaultIcon.MILESTONE -> {
-            path.moveTo(4f, 20f); path.lineTo(20f, 20f)
-            path.moveTo(6f, 16f); path.lineTo(6f, 9f)
-            path.moveTo(12f, 16f); path.lineTo(12f, 5f)
-            path.moveTo(18f, 16f); path.lineTo(18f, 12f)
+            // The staff, full height, and the banner hanging from its top with a swallowtail fly.
+            path.moveTo(6f, 21f); path.lineTo(6f, 3.5f)
+            path.moveTo(6f, 4.5f); path.lineTo(19f, 4.5f); path.lineTo(16.2f, 9f)
+            path.lineTo(19f, 13.5f); path.lineTo(6f, 13.5f)
         }
         VaultIcon.CHEVRON_LEFT -> {
             path.moveTo(15f, 5f); path.lineTo(8f, 12f); path.lineTo(15f, 19f)

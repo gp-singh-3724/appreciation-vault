@@ -3,6 +3,7 @@ package com.example.vault.android.ui.model
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.ImageBitmap
+import com.example.vault.VaultLoad
 import com.example.vault.shared.model.CalendarDate
 import com.example.vault.shared.model.EventDatePrecision
 import com.example.vault.shared.model.ItemBody
@@ -125,9 +126,28 @@ data class CrisisResource(
     val name: String,
     val description: String,
     val availability: String,
+    /** What the dialer is handed. Never rendered — [reachDisplay] is. */
     val dial: String? = null,
     val sms: String? = null,
     val url: String? = null,
+    /**
+     * How the number reads on screen and to TalkBack — "1-866-488-7386", not "18664887386".
+     *
+     * A dial string and a display string are two different things and this type used to carry
+     * only the first, so the row rendered the raw `tel:` payload. Eleven undelimited digits are
+     * hard to read on paper and unusable by ear: TalkBack announces the run as one number, which
+     * is the wrong shape entirely for somebody writing it down at 3am. On the one screen in this
+     * app that carries a duty of care, that is not a cosmetic defect.
+     *
+     * Null means there is no separate display form and the raw reach string is shown as-is, which
+     * is right for a short code ("988", "741741") and for a URL.
+     *
+     * **The authored forms live with the numbers, in `safety.CrisisDirectory`**, because grouping
+     * is per-country convention — `1-866-488-7386`, `1800-599-0019`, `+91 98204 66726`,
+     * `1300 22 4636` — and no formatter derives that from digits alone without occasionally
+     * getting it wrong. `safety.CrisisBinding.toSurface` passes it across into this field.
+     */
+    val reachDisplay: String? = null,
 )
 
 /**
@@ -208,10 +228,21 @@ data class NewItem(
 @Immutable
 data class VaultContent(
     /**
-     * False means the empty state, which is the most important screen in the app
-     * (`DESIGN.md` §8) and a seeding flow rather than a shrug.
+     * Whether the local database has answered yet, and what it said. **Three values, not two.**
+     *
+     * This used to be a `hasAnything: Boolean`, and that boolean is why every cold start of a
+     * populated vault rendered "There is nothing here yet." for a second to three: `false` meant
+     * both *"I looked and there is nothing"* and *"nothing has looked"*, and `Home` branched
+     * straight into the empty state on it. The host has carried the three-valued
+     * [com.example.vault.VaultLoad] since that was found; what was missing is that it never
+     * reached a screen. It does now, and the flattening happens nowhere — [hasAnything] below is
+     * derived, so it cannot be constructed with the distinction already thrown away.
+     *
+     * The default is [VaultLoad.UNKNOWN], which is what a composition with no host holds: no
+     * vault is open, so nothing has been read. That is the honest default, and it is **not** the
+     * empty state.
      */
-    val hasAnything: Boolean = false,
+    val load: VaultLoad = VaultLoad.UNKNOWN,
     /** Never rendered as a numeral — see [Voices]. */
     val voices: Voices = Voices(0),
     /** Null until the host has chosen one item to serve. */
@@ -222,7 +253,16 @@ data class VaultContent(
     val pickedPhoto: PhotoRef? = null,
     /** Supplied by the host from `CrisisBinding`, already in the reader's language. */
     val crisisText: CrisisText = CrisisText(),
-)
+) {
+    /**
+     * There is something to read. Derived from [load], never stored.
+     *
+     * Kept because it is the one question most of the app actually has, and because reading it
+     * off [load] here is the only place the flattening can happen — a screen that needs to tell
+     * *"empty"* from *"not looked yet"* has [load] and cannot accidentally get this instead.
+     */
+    val hasAnything: Boolean get() = load == VaultLoad.HAS_ITEMS
+}
 
 /**
  * Everything the screens ask the host to do. No screen performs a side effect itself, so a
@@ -234,8 +274,20 @@ class VaultActions(
     /** Launches the system photo picker. The result comes back as [VaultContent.pickedPhoto]. */
     val onChoosePhoto: (AddKind) -> Unit = {},
     val onClearPickedPhoto: () -> Unit = {},
-    /** The quiet route out of the empty state: start collecting for somebody else. */
-    val onWriteForSomeoneElse: () -> Unit = {},
+    /**
+     * The quiet route out of the empty state: start collecting for somebody else.
+     *
+     * **Nullable, and null by default, because "there is nowhere to go" is a state this app is
+     * actually in.** Collecting for somebody else is `FEATURES.md` §4.1's organizer flow, which
+     * lives on the web and has no screen here; a build with no destination for it must not draw
+     * the row at all. A plain `() -> Unit` could not express that, and the app shipped with `{}`
+     * behind it — a fully styled, tappable card with a chevron that did nothing when tapped.
+     *
+     * Whether the row is drawn is decided in `ui.vaultScreens`, next to the crisis binding and
+     * for the same reason: reaching a destination outside this app is the shell's business, not
+     * the vault's. This callback is what the shell invokes once such a destination exists.
+     */
+    val onWriteForSomeoneElse: (() -> Unit)? = null,
     /**
      * "Serve me one." The host runs `SurfacingEngine.select` and puts a single-card thread on
      * [VaultContent.thread]. Never a list — `FEATURES.md` §4.4.

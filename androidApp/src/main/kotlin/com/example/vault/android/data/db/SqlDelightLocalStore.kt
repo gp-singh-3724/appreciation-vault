@@ -1,5 +1,6 @@
 package com.example.vault.android.data.db
 
+import com.example.vault.android.data.LocalOnly
 import com.example.vault.shared.db.VaultDatabase
 import com.example.vault.shared.model.MediaObject
 import com.example.vault.shared.model.Person
@@ -109,7 +110,7 @@ class SqlDelightLocalStore(
                 id = item.id.value,
                 vault_id = item.vaultId.value,
                 type = item.type.wireName,
-                author_person_id = item.authorPersonId?.value,
+                author_person_id = item.authorPersonId?.value ?: keptLocalAuthor(item),
                 authored_by_owner = item.authoredByOwner,
                 provenance = item.provenance.wireName,
                 body_what_happened = item.body?.whatHappened,
@@ -150,6 +151,34 @@ class SqlDelightLocalStore(
 
             authorsDirty += item.vaultId.value
         }
+
+        /**
+         * The one column a pull may not null out, and the reason it would try.
+         *
+         * When the owner keeps somebody else's message they type a name into "Who wrote it", and
+         * `VaultRepository.localContributorNamed` turns it into a `person` row —
+         * `FEATURES.md` §3's accountless contributor. That row **cannot** exist server-side:
+         * `0002_rls.sql`'s `person_insert_self` policy lets an owner insert only themself, and an
+         * accountless contributor reaches `public.person` exclusively through
+         * `submit_contribution`, the web path. So `SupabasePush.createItem` deliberately omits the
+         * id (sending it would be a foreign-key violation, a `400`, an `INVALID`, and a **dropped
+         * create** — the item lost server-side entirely), and the server therefore stores
+         * `author_person_id = null` for that item.
+         *
+         * That null comes straight back on the next pull. Written back over the local id it would
+         * take the name with it: [settle] runs `denormaliseAuthors` in this same transaction, and
+         * that statement resolves `author_display_name` **from** `author_person_id`. The owner
+         * would see the attribution for as long as it took the next sync to run, and then not.
+         *
+         * So a null from the server is read as *"the server has nothing to say about this"* rather
+         * than as *"there is no author"* — but **only** when what the row already holds is a
+         * local-only id. A server row that genuinely un-attributes an item still applies, because
+         * the value it would overwrite is one the server itself issued.
+         */
+        private fun keptLocalAuthor(item: Item): String? =
+            db.itemQueries.selectLocalAuthorPersonId(item.id.value)
+                .executeAsOneOrNull()
+                ?.takeIf { LocalOnly.isLocalPersonId(it) }
 
         override fun upsertPerson(person: Person) {
             db.partyQueries.upsertPerson(

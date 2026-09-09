@@ -2,6 +2,7 @@ package com.example.vault.android.data
 
 import android.content.Context
 import com.example.vault.android.data.crypto.VaultKeyStore
+import com.example.vault.android.data.db.LocalVaultRow
 import com.example.vault.android.data.db.SqlDelightLocalStore
 import com.example.vault.android.data.db.VaultDatabaseFactory
 import com.example.vault.android.data.media.MediaBlobStore
@@ -13,8 +14,10 @@ import com.example.vault.android.data.remote.SupabaseConfig
 import com.example.vault.android.data.remote.SupabaseHttp
 import com.example.vault.android.data.remote.SupabaseSyncApi
 import com.example.vault.android.data.repo.VaultRepository
+import com.example.vault.android.media.OwnerPhotos
 import com.example.vault.android.data.sync.SyncDriver
 import com.example.vault.shared.db.VaultDatabase
+import com.example.vault.shared.model.PersonId
 import com.example.vault.shared.model.VaultId
 import com.example.vault.shared.platform.Clock
 import com.example.vault.shared.platform.Log
@@ -24,6 +27,7 @@ import com.example.vault.shared.platform.systemUuidGenerator
 import com.example.vault.shared.sync.SyncEngine
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.Dispatchers
+import java.util.TimeZone
 
 /**
  * The data layer, assembled by hand.
@@ -45,6 +49,15 @@ class VaultDataGraph(
      */
     private val vaultId: VaultId,
     private val tokens: AccessTokenProvider,
+    /**
+     * The vault the **current session** owns, or null when there is no session or the auth layer
+     * does not know yet.
+     *
+     * Read on every sync run rather than captured, because it changes under a live process: a
+     * device that opened a device-local vault offline (`AuthController.identityOrCreateLocal`) and
+     * then signed in is holding one vault id here and a different one there. See [syncDriver].
+     */
+    private val sessionVaultId: suspend () -> VaultId? = { null },
     private val clock: Clock = systemClock(),
     private val log: Log = systemLog(),
 ) {
@@ -85,6 +98,11 @@ class VaultDataGraph(
             vaultId = vaultId,
             clock = clock,
             hasSession = { tokens.accessToken() != null },
+            // A session that owns a *different* vault means this graph is holding a device-local
+            // vault the server has never issued. See `SyncDriver.ownsVault` for what would happen
+            // if it were pushed anyway; a session whose vault is unknown is not evidence of
+            // anything and does not stop a run.
+            ownsVault = { sessionVaultId()?.let { it == vaultId } ?: true },
             // The vault row and the person set have no cursor stream, so the transport fetches them
             // on the first page of each run. This is what tells it a run has begun; without it
             // "first page" would mean "first page ever installed" and the owner's surfacing prefs
@@ -94,10 +112,37 @@ class VaultDataGraph(
         )
     }
 
+    /**
+     * One blob store, shared by both directions.
+     *
+     * [MediaPrefetcher] writes blobs arriving from R2 and [OwnerPhotos] writes blobs the owner
+     * picked. They are the same files in the same directory under the same naming rule, and two
+     * instances would be two objects with a private opinion about where a photo lives — including
+     * about `staging/`, which one of them clears wholesale at start-up.
+     */
+    private val blobs: MediaBlobStore by lazy { MediaBlobStore(appContext) }
+
+    /**
+     * The owner's own photos, from the picker to the vault.
+     *
+     * Here rather than constructed at the composer, because it holds the blob store above and
+     * because a photo staged by a composer that was killed has to be swept by something with the
+     * process's lifetime, not the sheet's.
+     */
+    val ownerPhotos: OwnerPhotos by lazy {
+        OwnerPhotos(
+            context = appContext,
+            db = database,
+            clock = clock,
+            io = Dispatchers.IO,
+            blobs = blobs,
+        )
+    }
+
     val prefetcher: MediaPrefetcher by lazy {
         MediaPrefetcher(
             db = database,
-            blobs = MediaBlobStore(appContext),
+            blobs = blobs,
             fetch = SignedUrlBlobFetcher(http, config, tokens),
             clock = clock,
             io = Dispatchers.IO,
@@ -106,6 +151,24 @@ class VaultDataGraph(
     }
 
     val vault: VaultId get() = vaultId
+
+    /**
+     * Give this vault a `vault` row if the server has not.
+     *
+     * Called once, from `AppBootstrap.openVault`, off the main thread. See [LocalVaultRow] for why
+     * a vault with no row is a vault that cannot be exported — which on a device that has never
+     * signed in is every vault there is.
+     */
+    fun ensureVaultRow(ownerPersonId: PersonId) {
+        LocalVaultRow.ensure(
+            db = database,
+            vaultId = vaultId,
+            ownerPersonId = ownerPersonId,
+            // The owner's own zone, which on a device with no server row is this device's. The
+            // first pull replaces it with whatever the vault row actually says.
+            timezone = TimeZone.getDefault().id,
+        )
+    }
 
     companion object {
         @Volatile

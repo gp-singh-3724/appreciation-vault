@@ -54,8 +54,12 @@ fun PeopleScreen(
 
         Gap(AvSpacing.Scale.xl)
 
+        // The lead is a promise about other people's words, so it is only said when there are
+        // some. With an empty list it would be a reassurance about content that does not exist,
+        // printed above nothing — see the KDoc on [VaultCopy.PEOPLE_NONE_YET] for how a person
+        // gets here at all now that the route is not drawn while nobody has written.
         VaultText(
-            text = VaultCopy.PEOPLE_LEAD,
+            text = if (people.isEmpty()) VaultCopy.PEOPLE_NONE_YET else VaultCopy.PEOPLE_LEAD,
             token = AvType.uiBase,
             colour = colours.inkMuted.c(),
         )

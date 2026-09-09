@@ -35,6 +35,16 @@ import com.example.vault.shared.design.generated.AvType
  * deliberately quiet, below a rule, last. Leading with it would turn a screen about this
  * person's own empty vault into an ask.
  *
+ * **That fourth route is drawn only when there is somewhere for it to go**, which is what
+ * [onWriteForSomeoneElse] being null means. Collecting for somebody else is `FEATURES.md` §4.1's
+ * organizer flow: it lives on the web and has no screen in this app, so a build that carries no
+ * destination for it renders three routes and no rule. The alternative — the card drawn in full,
+ * chevron and all, over a handler that does nothing — is the one thing this screen cannot afford
+ * to be. It is the most important screen in the app and the fastest route to a non-empty vault;
+ * a tap target that silently does nothing here reads as a broken app, and `DESIGN.md` §1.2 is
+ * explicit that anything drawing attention to the container subtracts from the product. Rendered
+ * is not the same as works.
+ *
  * No illustration and no empty-state graphic (`DESIGN.md` §1): type and the user's own photos,
  * nothing else. No count of what is missing, no progress toward a full vault — a vault is not a
  * thing you complete.
@@ -42,7 +52,8 @@ import com.example.vault.shared.design.generated.AvType
 @Composable
 fun EmptyStateScreen(
     onSeed: (AddKind) -> Unit,
-    onWriteForSomeoneElse: () -> Unit,
+    /** Null when this build has no destination for the gift flow; the row is then not drawn. */
+    onWriteForSomeoneElse: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colours = palette()
@@ -104,18 +115,23 @@ fun EmptyStateScreen(
             }
         }
 
-        Column(Modifier.fillMaxWidth().padding(top = AvSpacing.Scale.xxl.dp)) {
-            VaultRule()
-            Gap(AvSpacing.Scale.lg)
-            ActionRow(
-                icon = VaultIcon.SPEECH,
-                label = VaultCopy.EMPTY_WRITE_LABEL,
-                sub = VaultCopy.EMPTY_WRITE_SUB,
-                onClick = onWriteForSomeoneElse,
-                trailing = VaultIcon.CHEVRON_RIGHT,
-                trailingTint = colours.accent.c(),
-                filled = false,
-            )
+        // The rule belongs to the row, not to the screen: it is there to separate this person's
+        // own three routes from the one ask. With no row there is nothing to separate, so both
+        // go together and the three seeding routes simply sit at the top of the screen.
+        if (onWriteForSomeoneElse != null) {
+            Column(Modifier.fillMaxWidth().padding(top = AvSpacing.Scale.xxl.dp)) {
+                VaultRule()
+                Gap(AvSpacing.Scale.lg)
+                ActionRow(
+                    icon = VaultIcon.SPEECH,
+                    label = VaultCopy.EMPTY_WRITE_LABEL,
+                    sub = VaultCopy.EMPTY_WRITE_SUB,
+                    onClick = onWriteForSomeoneElse,
+                    trailing = VaultIcon.CHEVRON_RIGHT,
+                    trailingTint = colours.accent.c(),
+                    filled = false,
+                )
+            }
         }
     }
 }
