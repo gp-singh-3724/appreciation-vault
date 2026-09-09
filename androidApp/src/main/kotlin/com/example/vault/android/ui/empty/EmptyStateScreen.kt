@@ -49,9 +49,10 @@ fun EmptyStateScreen(
 
     VaultScreen(
         modifier = modifier,
-        horizontalPadding = 30.dp,
-        topPadding = 56.dp,
-        bottomPadding = 48.dp,
+        // The gutter and the top and bottom insets are `VaultScreen`'s defaults, which are the
+        // generated screen-padding tokens. A screen that restates them as numbers forks the
+        // design system: editing the token would then move nothing here.
+        //
         // Not a weighted spacer: this column is scrollable, so its maximum height is unbounded
         // and a weight would resolve to nothing. SpaceBetween distributes inside the resolved
         // height instead, which is the viewport when the content fits and the content when it

@@ -109,7 +109,11 @@ class VaultScreens internal constructor(
             } == true
             if (!alreadyHolding) {
                 val personId = destination.personId
-                if (personId != null) actions.onReadPerson(PersonId(personId)) else actions.onAskForOne()
+                if (personId != null) {
+                    actions.onReadPerson(PersonId(personId))
+                } else {
+                    actions.onAskForOne()
+                }
             }
         }
 
@@ -133,7 +137,9 @@ class VaultScreens internal constructor(
         val person = openId?.let { id -> content.people.firstOrNull { it.personId.value == id } }
 
         // The person went away underneath us — a block, or a sync that removed the relationship.
-        LaunchedEffect(openId, person) { if (openId != null && person == null) flow.openPersonId = null }
+        LaunchedEffect(openId, person) {
+            if (openId != null && person == null) flow.openPersonId = null
+        }
 
         BackHandler(enabled = person != null) { flow.openPersonId = null }
 
@@ -305,7 +311,15 @@ fun vaultScreens(
     }
 
     val onCrisisResource: (CrisisResource) -> Unit = remember(fallback, context, actions) {
-        if (fallback == null) actions.onCrisisResource else { resource -> fallback.open(context, resource) }
+        val handler: (CrisisResource) -> Unit = if (fallback == null) {
+            actions.onCrisisResource
+        } else {
+            // The binding's own `open` — ACTION_DIAL, never ACTION_CALL, and the outcome is
+            // deliberately dropped: a tablet with no dialer is a real device and this screen
+            // says nothing about it. `safety.CrisisAction` owns that decision.
+            { resource -> fallback.open(context, resource) }
+        }
+        handler
     }
 
     return remember(resolved, actions, flow, onCrisisResource) {

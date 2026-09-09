@@ -61,7 +61,8 @@ fun PersonControlsScreen(
     val colours = palette()
     val blocked = person.state == RelationshipState.BLOCKED
 
-    VaultScreen(modifier = modifier, horizontalPadding = 30.dp) {
+    // Gutter and insets: `VaultScreen`'s defaults, i.e. the generated screen-padding tokens.
+    VaultScreen(modifier = modifier) {
         VaultTopBar(eyebrow = person.displayName, leading = backAction(onBack))
 
         Gap(AvSpacing.Scale.xl)

@@ -17,6 +17,7 @@ import com.example.vault.android.design.AvCardDefaults
 import com.example.vault.android.design.AvSpace
 import com.example.vault.android.design.AvTheme
 import com.example.vault.android.design.toColor
+import com.example.vault.android.ui.vaultScreens
 
 /**
  * What each destination renders.
@@ -128,18 +129,15 @@ private fun NotWiredYet(screen: String) {
 /**
  * ── THE ONE WIRING POINT ─────────────────────────────────────────────────────────────────────
  *
- * Returns the real screens once they exist. Today it returns [UnwiredScreens], so the shell
- * builds, runs and can be walked through on a device while the screens are still being written
- * beside it.
+ * The real screens: `com.example.vault.android.ui.VaultScreens`, which renders every destination
+ * against the vault state on `LocalVaultContent` / `LocalVaultActions`. With no host providing
+ * those, the vault is empty — which is the empty state, and the right thing to show.
  *
- * To wire them up: implement [AppScreens] in the screens module — a class holding whatever
- * repository or state holders those screens need — and return it from here. That is the only
- * edit; [MainActivity], [AppRoot] and the transitions do not change.
+ * [UnwiredScreens] above stays as the honest placeholder for the one destination still unbuilt
+ * (the reveal), and as the default of [LocalAppScreens].
  *
- * ```kotlin
- * @Composable
- * fun appScreens(): AppScreens = remember { VaultScreens(vaultRepository()) }
- * ```
+ * This is the only edit the shell needed; [MainActivity], [AppRoot] and the transitions do not
+ * change.
  */
 @Composable
-fun appScreens(): AppScreens = UnwiredScreens
+fun appScreens(): AppScreens = vaultScreens()

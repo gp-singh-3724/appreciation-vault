@@ -31,6 +31,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The shared [SyncApi], over the real Postgres RPCs.
@@ -62,14 +63,37 @@ class SupabaseSyncApi(
     private val tokens: AccessTokenProvider,
 ) : SyncApi {
 
+    /**
+     * True until the first [pull] of the current run has been served.
+     *
+     * "First page of this run" is a property of the RUN, not of the cursor: after the first
+     * successful page the persisted cursor is non-null forever, so deriving it from `request.cursor
+     * == null` would mean "first page ever installed" and the once-per-run fetches below would
+     * happen exactly once in the device's lifetime. [beginRun] is what re-arms it, and it starts
+     * armed so a freshly built api serves its first page as a run start.
+     */
+    private val firstPagePending = AtomicBoolean(true)
+
+    /**
+     * Marks the start of a sync run. Called by the driver before the pull loop.
+     *
+     * Cheap and idempotent: the only thing it costs is one `vault` row and one `sync_people` call
+     * per run, which is what buys the owner's master switch, `include_own_material` and the
+     * timezone every quiet-hours and blackout decision is evaluated in.
+     */
+    fun beginRun() {
+        firstPagePending.set(true)
+    }
+
     override suspend fun pull(request: PullRequest): PullPage {
         val vaultId = request.vaultId
+        val firstPageOfRun = firstPagePending.getAndSet(false)
+
         val state = rpcObject("sync_state", buildJsonObject { put("p_vault_id", vaultId.value) })
         val epoch = state?.long("sync_epoch") ?: 1L
         val purgedBefore = state?.stamp("purged_before")
 
         val after = SyncCursorCodec.decode(request.cursor)
-        val firstPageOfRun = after == null
 
         // Every entity, unfiltered.
         val staged = ArrayList<StagedRow>()
@@ -168,15 +192,32 @@ class SupabaseSyncApi(
         val collections = taken.filter { it.entity == ENTITY_COLLECTION }
             .map { Wire.collection(it.row) }
 
-        val weights = HashMap<SurfacingRuleId, MutableList<SurfacingWeight>>()
-        taken.filter { it.entity == ENTITY_WEIGHT }.forEach { staged ->
-            Wire.weight(staged.row)?.let { (ruleId, weight) ->
-                weights.getOrPut(ruleId) { mutableListOf() } += weight
-            }
-        }
-        val rules = taken.filter { it.entity == ENTITY_RULE }.map { staged ->
-            val id = SurfacingRuleId(staged.row.requireStr("id"))
-            Wire.rule(staged.row, weights[id].orEmpty())
+        // Weights are their own table, their own stream and their own stamps: editing a rule
+        // re-stamps only the rule row, editing a weight re-stamps only the weight rows, and neither
+        // page is guaranteed to carry the other. That matters more here than anywhere else, because
+        // `Wire.rule` substitutes `SurfacingRule.DEFAULT_WEIGHTS` when it is handed an empty set and
+        // `upsertSurfacingRule` writes whatever it is given straight into `weights_json`. A rule row
+        // arriving alone — which is exactly what `SupabasePush.pushRuleField` causes on the very next
+        // pull after the owner toggles a rule — would therefore silently reset that vault's
+        // configured weighting to the defaults, and the owner's ranking would be unsyncable.
+        //
+        // So the COMPLETE weight set is re-fetched by rule id, the same way `mediaRefsFor` re-fetches
+        // the complete media ref set, and a page carrying weight rows for a rule it did not carry
+        // re-fetches that rule too, so a weight-only edit still lands. Both are key lookups on an
+        // immutable column — rule 1 is about mutable predicates, and `rule_id` is not one.
+        val ruleRowsInPage = taken.filter { it.entity == ENTITY_RULE }.map { it.row }
+        val ruleIdsInPage = ruleRowsInPage.map { SurfacingRuleId(it.requireStr("id")) }.toSet()
+        val ruleIdsFromWeights = taken.filter { it.entity == ENTITY_WEIGHT }
+            .mapNotNull { Wire.weight(it.row)?.first }
+            .toSet()
+        val weightOnlyRuleIds = ruleIdsFromWeights - ruleIdsInPage
+        val ruleIds = ruleIdsInPage + weightOnlyRuleIds
+
+        val weights = if (ruleIds.isEmpty()) emptyMap() else weightsFor(ruleIds)
+        val ruleRows = ruleRowsInPage +
+            if (weightOnlyRuleIds.isEmpty()) emptyList() else fetchRules(weightOnlyRuleIds)
+        val rules = ruleRows.map { row ->
+            Wire.rule(row, weights[SurfacingRuleId(row.requireStr("id"))].orEmpty())
         }
 
         // The join rows are their own stream and carry their own stamp: adding a photo to an
@@ -252,6 +293,36 @@ class SupabaseSyncApi(
         }
         return out.mapValues { (_, refs) -> refs.sortedBy { it.ordinal } }
     }
+
+    /**
+     * The complete weight set for a bounded rule-id list.
+     *
+     * A key lookup, like [mediaRefsFor]: `surfacing_weight.rule_id` is a fact about the row that
+     * never changes, so asking for it does not filter the delta stream.
+     */
+    private suspend fun weightsFor(
+        ids: Set<SurfacingRuleId>,
+    ): Map<SurfacingRuleId, List<SurfacingWeight>> {
+        val rows = restSelect(
+            table = "surfacing_weight",
+            query = "select=rule_id,authored_by_owner,type,weight" +
+                "&rule_id=in.(${ids.joinToString(",") { it.value }})",
+        )
+        val out = HashMap<SurfacingRuleId, MutableList<SurfacingWeight>>()
+        rows.forEach { row ->
+            Wire.weight(row)?.let { (ruleId, weight) ->
+                out.getOrPut(ruleId) { mutableListOf() } += weight
+            }
+        }
+        return out
+    }
+
+    /** The rule rows named by weight rows that arrived without their rule. */
+    private suspend fun fetchRules(ids: Set<SurfacingRuleId>): List<JsonObject> =
+        restSelect(
+            table = "surfacing_rule",
+            query = "select=*&id=in.(${ids.joinToString(",") { it.value }})",
+        )
 
     private suspend fun fetchItems(ids: Set<ItemId>): List<com.example.vault.shared.model.Item> =
         restSelect(

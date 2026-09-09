@@ -49,5 +49,17 @@ class MediaBlobStore(context: Context) {
 
     companion object {
         private const val DIRECTORY = "vault-media"
+
+        /**
+         * Drops every cached blob.
+         *
+         * Called only when the encrypted database is discarded: the blobs are named by media id and
+         * nothing else knows which of them are still referenced once the metadata is gone, so keeping
+         * them would leave orphaned photos on disk that no read path can reach and no prefetch will
+         * ever clean up. They are re-fetchable from R2, which is why this is cheap.
+         */
+        fun deleteAll(context: Context) {
+            File(context.applicationContext.noBackupFilesDir, DIRECTORY).deleteRecursively()
+        }
     }
 }

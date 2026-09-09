@@ -2,13 +2,17 @@ package com.example.vault.android.export
 
 import com.example.vault.shared.design.generated.AvColor
 import com.example.vault.shared.design.generated.AvColours
+import com.example.vault.shared.design.generated.AvElevation
+import com.example.vault.shared.design.generated.AvElevationLevel
 import com.example.vault.shared.design.generated.AvPalette
 import com.example.vault.shared.design.generated.AvRadius
+import com.example.vault.shared.design.generated.AvShadowKind
 import com.example.vault.shared.design.generated.AvSpacing
 import com.example.vault.shared.design.generated.AvTextStyle
 import com.example.vault.shared.design.generated.AvType
 import java.io.File
 import java.io.OutputStream
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -38,8 +42,14 @@ import java.util.zip.ZipOutputStream
  * There is no count anywhere: not of messages, not of people, not as "3 of 47". Progress is the
  * stack you can see behind the card, which is what `DESIGN.md` §7 asks for.
  *
- * Colours, sizes and line heights all come from the generated tokens. Nothing here is
- * hand-written, including in the HTML.
+ * Every colour, size, radius, line height and shadow in the stylesheet is read from the generated
+ * tokens and emitted — never transcribed. A value copied out of `Tokens.kt` by hand looks
+ * identical on the day it is written and silently stops matching the app the first time the ramp
+ * is regenerated, in the one artefact that is meant to outlive the app.
+ *
+ * The exceptions are the handful of quantities the token set does not carry, and they are all
+ * relative rather than absolute: the hairline border, the `0.9em` gap between paragraphs, the
+ * `60vh` ceiling on a photo, and the dimming of a disabled control.
  */
 class VaultArchiveWriter {
 
@@ -306,8 +316,11 @@ class VaultArchiveWriter {
         append(
             ".card{background:var(--surface);border:1px solid var(--edge);" +
                 "border-radius:${AvRadius.card.px};overflow:hidden;" +
-                // The one material, and its shadow — tight and soft, from the elevation token.
-                "box-shadow:0 1px 2px rgba(0,0,0,.55),0 18px 40px -16px rgba(0,0,0,.85)}\n",
+                // The one material, and its shadow — every layer of the elevation token,
+                // including the inner highlight along the top edge. Emitted from the token
+                // rather than transcribed from it, so a regenerated ramp cannot leave the
+                // archive rendering a card the app no longer draws.
+                "box-shadow:${AvElevation.card.css()}}\n",
         )
         append(".card.hidden{display:none}\n")
         // DESIGN.md §10: aspect-preserving fit inside a maximum ratio, never a crop.
@@ -322,7 +335,7 @@ class VaultArchiveWriter {
             ".attr{").append(type(AvType.uiBase, uiStack))
             .append("color:var(--ink-muted);margin:${AvSpacing.Component.attributionGapY.px} 0 0}\n",
         )
-        append(".attr .date{display:block;color:var(--ink-dim);margin-top:2px;")
+        append(".attr .date{display:block;color:var(--ink-dim);margin-top:${AvSpacing.Scale.xxs.px};")
             .append(type(AvType.uiSmall, uiStack)).append("}\n")
         append(
             ".controls{display:flex;gap:${AvSpacing.Scale.md.px};margin-top:${AvSpacing.Scale.xl.px}}\n",
@@ -491,6 +504,45 @@ class VaultArchiveWriter {
 /** Token dp/sp values as CSS pixels. */
 private val Float.px: String get() = "${this}px"
 
-/** Packed ARGB from the generated tokens, as `#rrggbb`. Never a hand-written hex string. */
+/**
+ * Packed ARGB from the generated tokens. Never a hand-written hex string.
+ *
+ * Opaque colours stay `#rrggbb`, which is what every palette token is. A colour that carries an
+ * alpha — the shadow layers of [AvElevation] all do — becomes `rgba()` with the alpha as an exact
+ * eighth of 255, rather than a fraction rounded by hand into the stylesheet.
+ */
 private fun AvColor.css(): String =
-    "#%02x%02x%02x".format(redChannel, greenChannel, blueChannel)
+    if (alphaChannel == 0xFF) {
+        // Locale.ROOT throughout: a device set to a locale with its own digits or a decimal
+        // comma would otherwise write a stylesheet no browser can parse.
+        String.format(Locale.ROOT, "#%02x%02x%02x", redChannel, greenChannel, blueChannel)
+    } else {
+        String.format(
+            Locale.ROOT,
+            "rgba(%d,%d,%d,%s)",
+            redChannel,
+            greenChannel,
+            blueChannel,
+            // Trimmed to three places: enough to round-trip an 8-bit alpha, and it keeps the
+            // stylesheet readable for whoever opens the archive in fifteen years.
+            String.format(Locale.ROOT, "%.3f", alphaChannel / 255f).trimEnd('0').trimEnd('.'),
+        )
+    }
+
+/**
+ * An elevation token as a CSS `box-shadow`, layer for layer and in the token's own order.
+ *
+ * `DESIGN.md` §3: weight comes from motion and from this one soft shadow, never from texture.
+ * The archive has no motion, so the shadow is the whole of it — which is exactly why it is
+ * emitted rather than copied. [AvShadowKind.INNER] becomes `inset`; nothing is dropped.
+ */
+private fun AvElevationLevel.css(): String = layers.joinToString(",") { layer ->
+    buildString {
+        if (layer.kind == AvShadowKind.INNER) append("inset ")
+        append(layer.xDp.px).append(' ')
+        append(layer.yDp.px).append(' ')
+        append(layer.blurDp.px).append(' ')
+        append(layer.spreadDp.px).append(' ')
+        append(layer.colour.css())
+    }
+}

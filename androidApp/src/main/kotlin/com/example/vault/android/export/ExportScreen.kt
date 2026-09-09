@@ -3,7 +3,6 @@ package com.example.vault.android.export
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import android.net.Uri
@@ -12,6 +11,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
 import com.example.vault.android.auth.QuietButton
 import com.example.vault.android.ui.support.Gap
+import com.example.vault.android.ui.support.VaultScreen
 import com.example.vault.android.ui.support.VaultText
 import com.example.vault.android.ui.support.c
 import com.example.vault.android.ui.support.palette
@@ -58,7 +58,11 @@ fun ExportScreen(
 ) {
     val colours = palette()
 
-    Column(modifier.fillMaxWidth()) {
+    // VaultScreen for its verticalScroll — `ui.support.Scaffold` calls it the accessibility
+    // contract, and `DESIGN.md` §11 forbids clipping. At 200% text scale the three paragraphs
+    // above the button are taller than the viewport on their own, and the button below them is
+    // the whole screen.
+    VaultScreen(modifier = modifier) {
         VaultText(
             text = ExportCopy.EYEBROW.uppercase(),
             token = AvType.eyebrow,

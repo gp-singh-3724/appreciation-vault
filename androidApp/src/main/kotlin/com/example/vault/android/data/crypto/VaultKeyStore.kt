@@ -6,6 +6,7 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
+import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -54,20 +55,32 @@ class VaultKeyStore(
     /**
      * The database passphrase, unsealing or minting it as needed.
      *
-     * The returned array is live key material. Hand it straight to SQLCipher and do not copy it,
-     * log it, or put it anywhere it could be serialised.
+     * The returned [VaultKey.passphrase] is live key material. Hand it straight to SQLCipher and do
+     * not copy it, log it, or put it anywhere it could be serialised.
+     *
+     * The second field is the half that makes the recovery real. Minting a fresh passphrase is only
+     * half an answer: the file on disk is still ciphertext under the key that was lost, and SQLCipher
+     * meeting it with a new key throws `file is not a database` on open — every launch, forever, with
+     * no path out. So the caller is told which situation it is in and can discard the unreadable file
+     * before opening. The vault itself is not lost; the server holds it, and a database with no sync
+     * state resumes from the beginning of the stream on its own.
      */
     @Synchronized
-    fun databasePassphrase(): ByteArray {
-        readSealedPassphrase()?.let { return it }
+    fun unseal(): VaultKey {
+        // Read BEFORE the unwrap attempt: the failure path clears these, and afterwards the two
+        // situations — "first run" and "the Keystore entry was lost" — look identical.
+        val hadSealedMaterial = hasPassphrase()
+
+        readSealedPassphrase()?.let { return VaultKey(it, discardExistingDatabase = false) }
+
         val fresh = ByteArray(PASSPHRASE_BYTES).also { SecureRandom().nextBytes(it) }
         writeSealedPassphrase(fresh)
-        return fresh
+        return VaultKey(fresh, discardExistingDatabase = hadSealedMaterial)
     }
 
     /**
-     * True once a passphrase exists. Used by the boot path to tell "first run" from "the Keystore
-     * entry was lost", which are different situations with different recoveries.
+     * True once a passphrase exists. Read by [unseal] to tell "first run" from "the Keystore entry
+     * was lost", which are different situations with different recoveries.
      */
     fun hasPassphrase(): Boolean = prefs.contains(KEY_SEALED)
 
@@ -88,29 +101,65 @@ class VaultKeyStore(
             )
             cipher.doFinal(decode(sealed))
         } catch (_: GeneralSecurityException) {
-            // The Keystore entry is gone — a factory reset restore, a lock-screen credential
-            // change that invalidated it, or hardware replacement. The sealed bytes can never be
-            // opened again, so the encrypted database they belong to is unreadable too. Clearing
-            // here lets the caller mint a fresh key and full-resync from the server, which is the
-            // only recovery that exists. The vault itself is not lost: the server holds it.
+            // The Keystore entry can no longer open these bytes — a factory reset restore, a
+            // lock-screen credential change that invalidated it, or hardware replacement. The sealed
+            // bytes can never be opened again, so the encrypted database they belong to is
+            // unreadable too. The vault itself is not lost: the server holds it.
+            //
+            // The ALIAS goes with the prefs, and that is not tidiness. `KeyPermanentlyInvalidatedException`
+            // is a `GeneralSecurityException` and the entry SURVIVES the invalidation, so leaving it
+            // would mean `existingWrappingKey` keeps handing back a key that can neither decrypt nor
+            // encrypt — and the very next line of the recovery, sealing the fresh passphrase, would
+            // throw. The recovery has to clear both halves or it is not a recovery.
+            deleteWrappingKey()
             prefs.edit().remove(KEY_SEALED).remove(KEY_NONCE).apply()
             null
         }
     }
 
     private fun writeSealedPassphrase(passphrase: ByteArray) {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, wrappingKey())
-        val sealed = cipher.doFinal(passphrase)
+        val sealed = try {
+            seal(passphrase, wrappingKey())
+        } catch (_: GeneralSecurityException) {
+            // A present-but-dead alias: invalidated, or generated under a spec this OS version no
+            // longer accepts. Replace it rather than letting the exception leave this class — it
+            // would take the whole boot path with it, before the database is even touched.
+            deleteWrappingKey()
+            seal(passphrase, generateWrappingKey())
+        }
         prefs.edit()
-            .putString(KEY_SEALED, encode(sealed))
-            .putString(KEY_NONCE, encode(cipher.iv))
+            .putString(KEY_SEALED, encode(sealed.bytes))
+            .putString(KEY_NONCE, encode(sealed.nonce))
             .commit()
     }
 
-    private fun existingWrappingKey(): SecretKey? {
+    private class Sealed(val bytes: ByteArray, val nonce: ByteArray)
+
+    private fun seal(passphrase: ByteArray, key: SecretKey): Sealed {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        return Sealed(cipher.doFinal(passphrase), cipher.iv)
+    }
+
+    private fun existingWrappingKey(): SecretKey? = try {
         val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
-        return (store.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+        (store.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+    } catch (_: GeneralSecurityException) {
+        // `UnrecoverableKeyException` is how some devices report the same loss. Treated as "no key",
+        // which routes into the mint-and-discard path rather than out of the app.
+        null
+    } catch (_: IOException) {
+        null
+    }
+
+    private fun deleteWrappingKey() {
+        try {
+            KeyStore.getInstance(PROVIDER).apply { load(null) }.deleteEntry(KEY_ALIAS)
+        } catch (_: GeneralSecurityException) {
+            // Nothing to delete, or the store will not open. Either way the generate below replaces
+            // the alias; failing here must not fail the launch.
+        } catch (_: IOException) {
+        }
     }
 
     private fun wrappingKey(): SecretKey = existingWrappingKey() ?: generateWrappingKey()
@@ -181,6 +230,27 @@ class VaultKeyStore(
         private const val KEY_NONCE = "nonce"
     }
 }
+
+/**
+ * What [VaultKeyStore.unseal] produced.
+ *
+ * Two fields rather than a bare `ByteArray` because the passphrase alone is not enough to open a
+ * database correctly: a *freshly minted* passphrase and an *existing* file are a combination that can
+ * only fail, and the caller is the only place that can resolve it.
+ */
+class VaultKey internal constructor(
+    /** Live key material. Hand it to SQLCipher, zero it, and never copy it anywhere else. */
+    val passphrase: ByteArray,
+    /**
+     * True when sealed material existed and could not be opened, so [passphrase] is new.
+     *
+     * Any `vault.db` already on disk is ciphertext under a key that no longer exists and must be
+     * deleted before opening, along with the media blobs beside it. Ignoring this is the difference
+     * between a device that resyncs and a device that throws `file is not a database` on every launch
+     * for the rest of its life.
+     */
+    val discardExistingDatabase: Boolean,
+)
 
 /** Base64url, no padding. Small enough to own; stable enough not to move underneath us. */
 internal object Base64Url {

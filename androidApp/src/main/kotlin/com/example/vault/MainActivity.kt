@@ -5,8 +5,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import com.example.vault.android.design.AvTheme
 import com.example.vault.android.design.toColor
+import com.example.vault.android.ui.LocalVaultActions
+import com.example.vault.android.ui.LocalVaultContent
+import com.example.vault.android.work.VaultWork
 import com.example.vault.shared.design.generated.AvColours
 
 /**
@@ -28,6 +42,17 @@ import com.example.vault.shared.design.generated.AvColours
  * place in the app where a palette is named outside a composition. [SystemBarStyle.auto] picks
  * between them from the same `uiMode` the theme resolves from, so bar icons stay legible in both
  * palettes without this file branching on a colour itself.
+ *
+ * ## What else the Activity does
+ *
+ * Three things, and each of them is here because it has nowhere better to be:
+ *
+ * - it starts [AppSession] — the session on disk, and the SQLCipher vault behind it — from a
+ *   coroutine, *after* the first frame (`TECH.md` C1, and the KDoc on [AppBootstrap]);
+ * - it puts [AppVaultHost]'s state in front of the screens, which is how `ui.VaultScreens` stops
+ *   rendering a permanently empty vault;
+ * - it offers sign-in once, on a device that has never held a vault. That is not a gate on
+ *   reading — see [AppSignIn], which is explicit about the difference.
  */
 class MainActivity : ComponentActivity() {
 
@@ -41,8 +66,65 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            // The screens arrive through AppScreens; `appScreens()` is the single wiring point.
-            AppRoot(screens = appScreens())
+            val session = rememberAppSession()
+
+            // Behind the first frame, never in front of it. `AppSession.start` reads the session
+            // file and then opens the SQLCipher vault, both on Dispatchers.IO; the composition
+            // above has already drawn by the time either finishes.
+            LaunchedEffect(session) {
+                // The Activity holds the session so `onResume` can pulse the clock and ask for a
+                // sync; nothing else outside the composition needs it.
+                live = session
+                session.start()
+            }
+
+            var skippedSignIn by rememberSaveable { mutableStateOf(false) }
+
+            val host = rememberAppVaultHost(session)
+            val actions = rememberAppVaultActions(host)
+
+            if (session.neverHadAVault && !skippedSignIn) {
+                // A device with no vault on it. See `AppSignIn` — this is not a sign-in wall, and
+                // it is never shown again once this phone knows which vault it holds.
+                AvTheme {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(AvTheme.colours.ground.toColor()),
+                    ) {
+                        AppSignIn(session = session, onSkip = { skippedSignIn = true })
+                    }
+                }
+            } else {
+                // The screens read the vault from these two, and `appScreens()` — evaluated
+                // inside AppRoot, under these providers — is the single wiring point.
+                CompositionLocalProvider(
+                    LocalVaultContent provides host.content,
+                    LocalVaultActions provides actions,
+                ) {
+                    AppRoot()
+                }
+            }
         }
     }
+
+    /**
+     * Coming back to the app.
+     *
+     * Two pulses, both cheap and neither blocking: a reveal fires by the *clock*, so the query's
+     * `now` is refreshed or a birthday message would stay hidden until something else happened to
+     * invalidate it; and an expedited sync is asked for, because the owner is here and whatever
+     * they did on another device should be arriving.
+     */
+    override fun onResume() {
+        super.onResume()
+        val graph = live?.vault ?: return
+        // Already open — `AppBootstrap.openVault` touched it on Dispatchers.IO — so this is a
+        // StateFlow assignment, not a database open.
+        graph.repository.refreshNow()
+        VaultWork.syncNow(this)
+    }
+
+    /** Set by the composition on its first pass. Read only from [onResume], on the main thread. */
+    private var live: AppSession? = null
 }

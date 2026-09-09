@@ -55,8 +55,8 @@ fun CrisisResourcesScreen(
     val colours = palette()
 
     VaultScreen(
+        // Gutter and insets: `VaultScreen`'s defaults, i.e. the generated screen-padding tokens.
         modifier = modifier,
-        horizontalPadding = 30.dp,
         verticalArrangement = Arrangement.Top,
     ) {
         VaultTopBar(eyebrow = text.title, leading = closeAction(onClose))

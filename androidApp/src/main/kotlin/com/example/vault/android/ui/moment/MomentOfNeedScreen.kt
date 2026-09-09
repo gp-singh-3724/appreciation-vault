@@ -70,7 +70,7 @@ fun MomentOfNeedScreen(
     VaultScreen(
         modifier = modifier,
         horizontalPadding = AvSpacing.Scale.xxl.dp,
-        bottomPadding = 48.dp,
+        // The bottom inset is `VaultScreen`'s default, i.e. the generated token.
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         // Quiet, unlabelled routes to everything else in the app. They sit where a title bar
@@ -120,20 +120,33 @@ fun MomentOfNeedScreen(
 }
 
 /**
+ * The circle from `design/Moment.dc.html`, measured there at 214dp across.
+ *
+ * It is the one dimension on these screens the generated set does not yet carry — it belongs in
+ * `shared/design/spacing.json` as `component.readOneDiameter`, next to `cardWidth`, and should
+ * move there with the next token change. It is a single named value rather than a number typed
+ * into a modifier so that the move is one line.
+ *
+ * A FLOOR, never a size: `AvShapes`' rule about `rowMinHeight` and `controlHeight` applies here
+ * too.
+ */
+private val readOneMinDiameter = 214.dp
+
+/**
  * The one thing on the screen.
  *
  * A circle, because a circle has no direction and nothing to read into it, and because at this
- * size it is impossible to miss with a shaking hand. It is **content-sized**: 214dp is a
- * `defaultMinSize` floor, so at 200% text scale the ring grows around the words rather than
- * cropping them — which is exactly the failure a fixed 214dp box would produce for the audience
- * most likely to be running large type.
+ * size it is impossible to miss with a shaking hand. It is **content-sized**:
+ * [readOneMinDiameter] is a `defaultMinSize` floor, so at 200% text scale the ring grows around
+ * the words rather than cropping them — which is exactly the failure a fixed box would produce
+ * for the audience most likely to be running large type.
  */
 @Composable
 private fun ReadOneAffordance(onClick: () -> Unit) {
     val colours = palette()
     Box(
         Modifier
-            .defaultMinSize(minWidth = 214.dp, minHeight = 214.dp)
+            .defaultMinSize(minWidth = readOneMinDiameter, minHeight = readOneMinDiameter)
             .background(colours.surfaceSunken.c(), CircleShape)
             .border(1.dp, colours.accentEdge.c(), CircleShape)
             .pressable(onClick = onClick)
@@ -165,22 +178,30 @@ private fun CrisisLine(text: CrisisText, onOpenCrisis: () -> Unit) {
         textDecoration = TextDecoration.Underline,
     )
 
+    // On screen the em dash is a join between two printed lines, and the second line supplies
+    // what it joins to — so it is trimmed off the first.
+    val lead = text.entryLead.trimEnd().removeSuffix("—").trim()
+
+    // Spoken, the whole sentence is one offer, so the announcement is the authored line intact.
+    // `pressable` merges the descendants, so this description REPLACES the two lines below
+    // rather than adding to them: it has to carry the whole offer of help, because it is the
+    // only thing a screen-reader user hears on the one control in this app with a duty of care.
+    val spokenOffer = "${text.entryLead} ${text.entryLink}"
+
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = minimumTouchTarget)
             .background(colours.ground.c(), AvShapes.row)
             .pressable(onClick = onOpenCrisis)
-            .semantics {
-                contentDescription = "${'$'}{text.entryLead} ${'$'}{text.entryLink}"
-            }
+            .semantics { contentDescription = spokenOffer }
             .padding(vertical = AvSpacing.Scale.base.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             VaultText(
-                text = text.entryLead.trimEnd().removeSuffix("—").trim(),
+                text = lead,
                 token = AvType.uiSmall,
                 colour = colours.inkDim.c(),
                 align = TextAlign.Center,

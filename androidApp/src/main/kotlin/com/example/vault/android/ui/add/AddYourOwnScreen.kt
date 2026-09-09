@@ -42,8 +42,7 @@ fun AddYourOwnScreen(
 
     VaultScreen(
         modifier = modifier,
-        horizontalPadding = 30.dp,
-        bottomPadding = 48.dp,
+        // Gutter and insets: `VaultScreen`'s defaults, i.e. the generated screen-padding tokens.
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(Modifier.fillMaxWidth()) {

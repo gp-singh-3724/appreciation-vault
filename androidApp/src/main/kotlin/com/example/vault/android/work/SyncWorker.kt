@@ -18,10 +18,14 @@ import com.example.vault.android.data.sync.SyncResult
  *
  * ### Retry means retry, failure means stop
  *
- * `Result.retry()` for anything transient — no network, a 5xx, a dropped socket — so WorkManager's
- * exponential backoff handles it. `Result.success()` when there is no session: not being signed in
- * is not a failure to back off from, and returning retry would burn the backoff schedule on
- * something no amount of waiting fixes.
+ * `Result.retry()` for anything transient — no network, a 5xx, a 429, an expired token, a dropped
+ * socket — so WorkManager's exponential backoff handles it. `Result.success()` when there is no
+ * session: not being signed in is not a failure to back off from, and returning retry would burn the
+ * backoff schedule on something no amount of waiting fixes. `Result.failure()` only for a server
+ * answer that will not change — the run ends, and the next scheduled run starts clean.
+ *
+ * The driver classifies all three; nothing is left to reach here as a thrown exception, because
+ * WorkManager turns a throwing `doWork` into failure and a transport error would then never retry.
  */
 class SyncWorker(
     context: Context,
@@ -48,6 +52,8 @@ class SyncWorker(
             SyncResult.NotSignedIn -> Result.success()
 
             is SyncResult.Transient -> Result.retry()
+
+            is SyncResult.Rejected -> Result.failure()
         }
     }
 }

@@ -109,7 +109,11 @@ fun ReaderScreen(
         val next = bounded + delta
         if (next !in cards.indices) return
         scope.launch {
-            val travel = with(density) { 340.dp.toPx() } * delta
+            // One card's width plus the gutter beside it: the distance that takes this card off
+            // the desk and brings the next one onto it. Both are generated tokens, so the
+            // movement stays tied to the object being moved rather than to a typed number.
+            val advance = AvSpacing.Component.cardWidth.dp + AvSpacing.Component.cardGutterX.dp
+            val travel = with(density) { advance.toPx() } * delta
             if (reducedMotion) {
                 // Still an occasion: a cross-fade with held timing, not a disabled feature.
                 fade.animateTo(0f, androidx.compose.animation.core.tween(reducedCrossFadeMs))
@@ -132,7 +136,7 @@ fun ReaderScreen(
         modifier = modifier,
         horizontalPadding = AvSpacing.Scale.xxl.dp,
         topPadding = AvSpacing.Component.screenPaddingTop.dp,
-        bottomPadding = 46.dp,
+        // The bottom inset is `VaultScreen`'s default, i.e. the generated token.
         verticalArrangement = Arrangement.SpaceBetween,
     ) { contentWidth ->
 

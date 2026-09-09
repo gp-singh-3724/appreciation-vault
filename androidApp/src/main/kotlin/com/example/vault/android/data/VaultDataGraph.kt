@@ -85,6 +85,11 @@ class VaultDataGraph(
             vaultId = vaultId,
             clock = clock,
             hasSession = { tokens.accessToken() != null },
+            // The vault row and the person set have no cursor stream, so the transport fetches them
+            // on the first page of each run. This is what tells it a run has begun; without it
+            // "first page" would mean "first page ever installed" and the owner's surfacing prefs
+            // and timezone would be read exactly once in this device's lifetime.
+            onRunStart = { syncApi.beginRun() },
             log = log,
         )
     }

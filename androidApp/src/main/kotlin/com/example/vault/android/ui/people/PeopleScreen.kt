@@ -48,7 +48,8 @@ fun PeopleScreen(
 ) {
     val colours = palette()
 
-    VaultScreen(modifier = modifier, horizontalPadding = 30.dp) {
+    // Gutter and insets: `VaultScreen`'s defaults, i.e. the generated screen-padding tokens.
+    VaultScreen(modifier = modifier) {
         VaultTopBar(eyebrow = VaultCopy.PEOPLE_EYEBROW, leading = backAction(onBack))
 
         Gap(AvSpacing.Scale.xl)

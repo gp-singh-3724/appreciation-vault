@@ -1,7 +1,6 @@
 package com.example.vault.android.auth
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -11,10 +10,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import com.example.vault.android.ui.support.Gap
+import com.example.vault.android.ui.support.VaultScreen
 import com.example.vault.android.ui.support.VaultText
 import com.example.vault.android.ui.support.c
 import com.example.vault.android.ui.support.palette
-import com.example.vault.android.ui.support.pressable
 import com.example.vault.shared.design.generated.AvSpacing
 import com.example.vault.shared.design.generated.AvType
 
@@ -73,11 +72,12 @@ fun SignInScreen(
 ) {
     val colours = palette()
 
-    // Not VaultScreen: the sign-in screen is hosted inside whatever the app's shell is, and
-    // owning the window background from here would fight it. The column is still scrollable
-    // through its host, and nothing in it has a fixed height.
-    Column(
-        modifier.fillMaxWidth(),
+    // VaultScreen, like every other screen in the app: its verticalScroll is the accessibility
+    // contract (`ui.support.Scaffold`), not a layout convenience. At 200% text scale this screen
+    // is taller than any phone viewport, and without the scroll the bottom of it — "I cannot get
+    // in", the entry to account recovery — is simply unreachable. `DESIGN.md` §11 forbids that.
+    VaultScreen(
+        modifier = modifier,
         verticalArrangement = Arrangement.Top,
     ) {
         VaultText(
@@ -118,20 +118,19 @@ fun SignInScreen(
         Gap(AvSpacing.Scale.xxl)
 
         if (state.dismissible) {
-            VaultText(
-                text = AuthCopy.SKIP,
-                token = AvType.uiBase,
+            QuietLink(
+                label = AuthCopy.SKIP,
+                onClick = actions.onSkip,
                 colour = colours.inkMuted.c(),
-                modifier = Modifier.pressable(onClick = actions.onSkip),
+                token = AvType.uiBase,
             )
             Gap(AvSpacing.Scale.md)
         }
 
-        VaultText(
-            text = AuthCopy.RECOVERY_LINK,
-            token = AvType.uiSmall,
+        QuietLink(
+            label = AuthCopy.RECOVERY_LINK,
+            onClick = actions.onRecovery,
             colour = colours.inkDim.c(),
-            modifier = Modifier.pressable(onClick = actions.onRecovery),
         )
     }
 }
@@ -210,14 +209,13 @@ private fun CodeStep(state: SignInState, actions: SignInActions) {
     )
     Gap(AvSpacing.Scale.md)
 
-    VaultText(
-        text = AuthCopy.CODE_RESEND,
-        token = AvType.uiSmall,
+    QuietLink(
+        label = AuthCopy.CODE_RESEND,
+        onClick = actions.onResend,
         colour = colours.inkDim.c(),
+        modifier = Modifier.fillMaxWidth(),
+        enabled = !state.busy,
         align = TextAlign.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .pressable(onClick = actions.onResend, enabled = !state.busy),
     )
 }
 

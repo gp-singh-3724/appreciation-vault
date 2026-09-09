@@ -88,9 +88,8 @@ fun ComposeItemScreen(
         what.isNotBlank() || why.isNotBlank() || who.isNotBlank()
 
     VaultScreen(
+        // Gutter and insets: `VaultScreen`'s defaults, i.e. the generated screen-padding tokens.
         modifier = modifier,
-        horizontalPadding = 30.dp,
-        bottomPadding = 48.dp,
     ) {
         VaultTopBar(eyebrow = title(kind), leading = closeAction(onClose))
 
@@ -258,7 +257,12 @@ private fun VaultField(
                 .fillMaxWidth()
                 .background(colours.surfaceSunken.c(), AvShapes.input)
                 .border(1.dp, colours.edgeSubtle.c(), AvShapes.input)
-                .heightIn(min = if (singleLine) 52.dp else 108.dp)
+                // A FLOOR, never a height: one control tall for a single line, two for a block
+                // of prose. Both come off `AvSpacing.Component.controlHeight` so a change to the
+                // token moves the fields with every other control.
+                .heightIn(
+                    min = AvSpacing.Component.controlHeight.dp * (if (singleLine) 1 else 2),
+                )
                 .padding(
                     horizontal = AvSpacing.Scale.md.dp,
                     vertical = AvSpacing.Scale.md.dp,

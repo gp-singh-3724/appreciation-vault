@@ -5,6 +5,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import com.example.vault.android.data.crypto.VaultKeyStore
+import com.example.vault.android.data.media.MediaBlobStore
 import com.example.vault.shared.db.VaultDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
@@ -58,7 +59,25 @@ object VaultDatabaseFactory {
      */
     fun driver(context: Context, keys: VaultKeyStore): SqlDriver {
         loadNativeLibrary()
-        val passphrase = keys.databasePassphrase()
+        val app = context.applicationContext
+        val key = keys.unseal()
+
+        // The lost-Keystore recovery, completed.
+        //
+        // A fresh passphrase against the OLD ciphertext is not a recovery, it is a permanent crash:
+        // SQLCipher throws `file is not a database` on open, every launch, with nothing anywhere that
+        // would ever clear the file. So when the seal could not be opened, the unreadable database
+        // goes — and the media blobs beside it, which are named by ids only that database knew.
+        //
+        // What comes back is a device with no sync state, which is exactly what `SyncSession.start`
+        // treats as a full resync from the beginning of the stream. Nothing is lost: the server holds
+        // the vault, and the outbox it discards held only intents that could no longer be read.
+        if (key.discardExistingDatabase) {
+            app.deleteDatabase(DATABASE_NAME)
+            MediaBlobStore.deleteAll(app)
+        }
+
+        val passphrase = key.passphrase
         return try {
             AndroidSqliteDriver(
                 schema = VaultDatabase.Schema,

@@ -12,6 +12,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.vault.android.ui.support.Gap
+import com.example.vault.android.ui.support.VaultScreen
 import com.example.vault.android.ui.support.VaultText
 import com.example.vault.android.ui.support.c
 import com.example.vault.android.ui.support.palette
@@ -76,7 +77,12 @@ fun AccountRecoveryScreen(
 ) {
     val colours = palette()
 
-    Column(modifier.fillMaxWidth()) {
+    // VaultScreen for its verticalScroll, which `ui.support.Scaffold` calls the accessibility
+    // contract. This screen is an eyebrow, a two-line reassurance, up to three multi-line rows, a
+    // heading, a paragraph and a button; at 200% text scale that is far taller than a phone
+    // viewport, and the part that would fall off the bottom is "Write to us" — the only route for
+    // the one recovery case that needs a human (`DESIGN.md` §11, `TECH.md` §7).
+    VaultScreen(modifier = modifier) {
         VaultText(
             text = AuthCopy.RECOVERY_EYEBROW.uppercase(),
             token = AvType.eyebrow,
