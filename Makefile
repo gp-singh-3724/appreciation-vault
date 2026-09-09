@@ -72,3 +72,11 @@ check: ## the pre-push gate
 
 clean:
 	$(GRADLE) clean
+
+db-test: ## reset, then run the SQL verification suite (tests mutate seed state)
+	@supabase db reset >/dev/null 2>&1 || (echo "local stack not running — make db-up" && exit 1)
+	@for f in supabase/tests/*.sql; do \
+	  echo "--- $$f"; \
+	  psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f $$f 2>&1 \
+	    | grep -E "NOTICE|ERROR" | sed 's/^psql.*NOTICE:  //'; \
+	done

@@ -16,12 +16,16 @@
 # and TypeScript declarations are not a usable source for a Gradle task.
 #
 # Usage:  make types      (or tools/gen-types.sh)
-# Env:    GEN_SCHEMAS     comma-separated, default "public,api,app"
+# Env:    GEN_SCHEMAS     comma-separated, default "public,app"
 
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 ROOT="$(repo_root)"
-SCHEMAS="${GEN_SCHEMAS:-public,api,app}"
+# There is deliberately no `api` schema. The sync contract is expressed as RPCs
+# (sync_pull, push_item_fields, submit_contribution, ...) rather than as versioned
+# views, so PostgREST only ever needs `public`. `app` is included so the generated
+# types cover the scheduler helpers the worker calls.
+SCHEMAS="${GEN_SCHEMAS:-public,app}"
 
 WEB_OUT="$ROOT/web/src/lib/db/database.types.ts"
 WORKER_OUT="$ROOT/worker/src/db/database.types.ts"
