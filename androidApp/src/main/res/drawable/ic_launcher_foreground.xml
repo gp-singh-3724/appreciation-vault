@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The launcher mark is THE CARD, and nothing else.
+
+  DESIGN.md §3: one material, used consistently — do not multiply metaphors. §13: no
+  illustration, no stock imagery. So the icon is the same object the whole product is built
+  from, drawn as geometry: a card standing upright, with the accent along one edge.
+
+  108x108 adaptive viewport; everything is inside the 66x66 safe zone (x/y 21..87) so no
+  launcher mask can crop it.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- The card face — AvColours.dark.surface #221D17, a half-step from the ground. -->
+    <path
+        android:pathData="M35,26 h38 a6,6 0 0 1 6,6 v44 a6,6 0 0 1 -6,6 h-38 a6,6 0 0 1 -6,-6 v-44 a6,6 0 0 1 6,-6 z"
+        android:fillColor="#221D17" />
+
+    <!-- The defined edge — AvColours.dark.edge #362E24. §3: an object reads through a defined
+         edge, not through contrast. -->
+    <path
+        android:pathData="M35,26 h38 a6,6 0 0 1 6,6 v44 a6,6 0 0 1 -6,6 h-38 a6,6 0 0 1 -6,-6 v-44 a6,6 0 0 1 6,-6 z"
+        android:strokeColor="#362E24"
+        android:strokeWidth="1.5" />
+
+    <!-- Three lines of writing, in ink. Not text, not an illustration: the shape of a message. -->
+    <path android:pathData="M38,44 h32" android:strokeColor="#F0E8DC" android:strokeWidth="3.2" android:strokeLineCap="round" />
+    <path android:pathData="M38,54 h32" android:strokeColor="#B0A392" android:strokeWidth="3.2" android:strokeLineCap="round" />
+    <path android:pathData="M38,64 h19" android:strokeColor="#B0A392" android:strokeWidth="3.2" android:strokeLineCap="round" />
+
+    <!-- The accent, which DESIGN.md §5 says appears essentially only during the ceremony —
+         here it marks the card as a gift rather than a document. AvColours.dark.accent. -->
+    <path
+        android:pathData="M29,44 v20"
+        android:strokeColor="#D89B4A"
+        android:strokeWidth="3"
+        android:strokeLineCap="round" />
+</vector>

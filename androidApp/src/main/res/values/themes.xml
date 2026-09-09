@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A near-empty framework theme, on purpose.
+
+  Everything visible is Compose, drawn from the generated tokens. This theme exists to do three
+  things the framework does before Compose gets a frame:
+
+    1. paint the right ground behind the window, so there is no flash;
+    2. remove the action bar and title, which this product has neither of;
+    3. hand the window over to the app so it can draw edge to edge.
+
+  Status- and navigation-bar icon colours are set at runtime in MainActivity via
+  enableEdgeToEdge(), because the correct answer follows the resolved palette rather than the
+  system's uiMode alone.
+
+  There is NO Material theme parent and no colorPrimary/colorAccent here. Material's default
+  colour scheme never renders in this app (DESIGN.md §5) — AvTheme replaces it wholesale.
+-->
+<resources>
+    <style name="Theme.Vault" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/av_window_ground</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+
+        <!-- Transparent bars; the content draws under them and insets are consumed in Compose. -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+
+        <!--
+          No window animations of the framework's own. DESIGN.md §6: cards move like paper being
+          moved, on spring physics authored in shared/design/motion.json. A framework slide
+          underneath that is a second, contradictory motion language.
+        -->
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

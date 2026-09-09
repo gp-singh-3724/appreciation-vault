@@ -1,43 +1,459 @@
 <script lang="ts">
-	import type { PageData } from './$types';
+	import { onMount } from 'svelte';
+	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
 	import { m } from '$lib/paraglide/messages.js';
-	import { PROMPT_ANCHORS } from '$lib/prompts';
+	import { PROMPT_ANCHORS, type PromptAnchor } from '$lib/prompts';
 
-	let { data }: { data: PageData } = $props();
+	import { DB_ANCHOR_ID, promptIdFromDb } from '$lib/components/contribute/anchors';
+	import { nudgeFor, type NudgeId } from '$lib/components/contribute/nudge';
+	import {
+		canSubmit,
+		clearDraft,
+		emptyDraft,
+		loadDraft,
+		saveDraft
+	} from '$lib/components/contribute/draft';
+	import { workedExample } from '$lib/components/contribute/examples';
+
+	import AnchorPicker from '$lib/components/contribute/AnchorPicker.svelte';
+	import LinkClosed from '$lib/components/contribute/LinkClosed.svelte';
+	import NudgeNote from '$lib/components/contribute/NudgeNote.svelte';
+	import PhotoAttach from '$lib/components/contribute/PhotoAttach.svelte';
+	import RecipientHeader from '$lib/components/contribute/RecipientHeader.svelte';
+	import ScaffoldField from '$lib/components/contribute/ScaffoldField.svelte';
+	import SentPanel from '$lib/components/contribute/SentPanel.svelte';
+	import WorkedExample from '$lib/components/contribute/WorkedExample.svelte';
+
+	import type { ActionData, PageData } from './$types';
+
+	let { data, form }: { data: PageData; form: ActionData } = $props();
 
 	/*
-	 * SCAFFOLD. The anchors are listed to prove the catalogue and the name
-	 * interpolation are wired in both locales — the picker, the form, the draft
-	 * persistence and the nudge are milestone 2.
+	 * ══════════════════════════════════════════════════════════════════════════
+	 * The contributor flow. TECH.md §10 — "the surface that decides whether the
+	 * product works". Under two minutes, on a stranger's phone, from a WhatsApp
+	 * link, with no account (TECH.md §8) and no AI anywhere in it
+	 * (FEATURES.md §1.2).
+	 *
+	 * See who it is for → pick an anchor → two fields with per-anchor labels and
+	 * a worked example → optional photo → send. The offer of a vault of their
+	 * own comes after that, and only after.
+	 * ══════════════════════════════════════════════════════════════════════════
 	 */
-	const name = $derived(data.recipientName);
+
+	const token = $derived(page.params.token ?? '');
+	const name = $derived(data.available ? data.recipientName : '');
+	const locale = $derived(data.available ? data.locale : 'en');
+
+	/*
+	 * Seeded from the URL DURING RENDER, not in `onMount`. `?prompt_id=` is what
+	 * the no-JS picker submits, so the server has to open the right pair of
+	 * fields in the response itself — reading it after mount would mean the
+	 * fields never appear at all for someone with JavaScript off, which is the
+	 * whole point of that fallback.
+	 */
+	let draft = $state({
+		...emptyDraft(),
+		promptId: page.url.searchParams.get('prompt_id')
+	});
+	let store: Storage | null = $state(null);
+	let restored = $state(false);
+	let sending = $state(false);
+	/** Set only when the contributor presses send with nothing in the first box. */
+	let emptyWarning = $state(false);
+	/** The contributor's own timezone. Filled in on mount; empty on the server. */
+	let timezone = $state('');
+
+	/*
+	 * The anchors, in PROMPTS.md §2 order, filtered to the ones the collection
+	 * actually offers. `public.prompt.ordinal` and `PROMPT_ANCHORS` agree on the
+	 * order today; `PROMPT_ANCHORS` is the one that renders, because the order is
+	 * itself a lever (PROMPTS.md §7) and it must not silently change because a
+	 * row was re-numbered.
+	 *
+	 * "Something else" is last because it is last in that array and this filter
+	 * is stable — never because of a sort key. §2.6: always present, always last,
+	 * never the default.
+	 */
+	const anchors = $derived.by<readonly PromptAnchor[]>(() => {
+		if (!data.available) return [];
+		const offered = new Set(data.offeredAnchorIds);
+		if (offered.size === 0) return PROMPT_ANCHORS;
+		return PROMPT_ANCHORS.filter((a) => offered.has(DB_ANCHOR_ID[a.id]));
+	});
+
+	const chosen = $derived.by<PromptAnchor | null>(() => {
+		if (!draft.promptId) return null;
+		const id = promptIdFromDb(draft.promptId);
+		return anchors.find((a) => a.id === id) ?? null;
+	});
+
+	/* PROMPTS.md §2 — two fields, fact first, significance second, and the
+	   labels change per anchor. Anchor 2 inverts what goes in them (§2.2). */
+	const field1 = $derived(chosen?.fields[0] ?? null);
+	const field2 = $derived(chosen?.fields[1] ?? null);
+	const example = $derived(chosen ? workedExample(chosen.id) : null);
+
+	const visibleNudge = $derived.by<NudgeId | null>(() =>
+		draft.nudgeShown && !draft.nudgeSettled ? draft.nudgeShown : null
+	);
+
+	const failure = $derived(form && 'reason' in form ? form.reason : null);
+
+	/* ── the draft: written on change, restored on open ──────────────────── */
+
+	onMount(() => {
+		try {
+			store = window.localStorage;
+		} catch {
+			store = null; // private mode, storage disabled. Not fatal.
+		}
+		const saved = loadDraft(store, token);
+		// A `?prompt_id=` in the URL is the no-JS picker's choice and is newer
+		// than whatever was last saved, so it wins.
+		draft = { ...saved, promptId: draft.promptId ?? saved.promptId };
+
+		/*
+		 * The contributor's own timezone, resolved on the CLIENT and only on the
+		 * client. Reading it during render would hand `submit_contribution` the
+		 * edge worker's zone instead of the person's, and the new `Person` row
+		 * (FEATURES.md §3 — a contributor is a Person with no account) would
+		 * carry the wrong one for good. A junk or missing value is harmless:
+		 * `app.is_iana_timezone` falls back to the collection's zone.
+		 */
+		try {
+			timezone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
+		} catch {
+			timezone = '';
+		}
+
+		restored = true;
+	});
+
+	$effect(() => {
+		if (!restored) return;
+		saveDraft(store, token, $state.snapshot(draft));
+	});
+
+	/* ── the nudge (PROMPTS.md §4) ───────────────────────────────────────── */
+
+	/**
+	 * Evaluated when the contributor leaves a field, never as they type — a
+	 * question that appears mid-sentence reads as a correction.
+	 *
+	 * ONCE, AND ONLY ONCE. §4: "The nudge appears once, is dismissible, and
+	 * never repeats." The guard is `nudgeShown !== null`, and `nudgeShown` lives
+	 * in the saved draft, so it does not come back after a reload on a dropped
+	 * connection either.
+	 *
+	 * NOTHING IN THIS FUNCTION TOUCHES SUBMISSION.
+	 */
+	function settle() {
+		if (draft.nudgeShown !== null) return;
+		const found = nudgeFor({
+			whatHappened: draft.whatHappened,
+			whyItMattered: draft.whyItMattered,
+			locale
+		});
+		if (found) draft.nudgeShown = found;
+	}
+
+	function dismissNudge() {
+		draft.nudgeSettled = true;
+	}
+
 </script>
 
 <svelte:head>
-	<title>{m.contribute_heading({ name })}</title>
+	<title>{data.available
+			? m.contribute_heading({ name })
+			: data.reason === 'down'
+				? m.contribute_unavailable_heading()
+				: m.contribute_link_invalid_heading()}</title>
 </svelte:head>
 
-<h1>{m.contribute_heading({ name })}</h1>
+{#if !data.available}
+	<LinkClosed reason={data.reason} />
+{:else if form?.sent}
+	<SentPanel {name} receiptSecret={form.receiptSecret} />
+{:else}
+	<RecipientHeader
+		{name}
+		occasion={data.occasion}
+		revealLocalDate={data.revealLocalDate}
+		{locale}
+	/>
 
-<p class="ui">{m.contribute_scaffold_notice()}</p>
+	<!--
+		TWO FORMS, ON PURPOSE, AND THE SPLIT IS A PRIVACY DECISION.
 
-<!--
-	An unordered list on purpose. The order of the anchors is load-bearing
-	(PROMPTS.md §7) and DOM order carries it; rendering visible numbers beside
-	them would put a count on the screen, and DESIGN.md §13 has no exceptions.
--->
-<ul>
-	{#each PROMPT_ANCHORS as anchor (anchor.id)}
-		<li>
-			<p>{anchor.title(name)}</p>
-			<dl>
-				{#each anchor.fields as field (field.key)}
-					<dt class="ui">{field.label(name)}</dt>
-					{#if field.hint}
-						<dd class="ui">{field.hint(name)}</dd>
-					{/if}
-				{/each}
-			</dl>
-		</li>
-	{/each}
-</ul>
+		The picker is a GET form so that a contributor with no JavaScript can
+		choose an anchor and get the right pair of labels back. The writing form
+		is a separate POST, so the GET can never carry a message body up into a
+		query string — and therefore never into a web server's access log, which
+		TECH.md §6 forbids absolutely ("No message content in logs. Ever.").
+
+		With JavaScript the GET never fires: choosing a radio sets state and the
+		fields open in place.
+	-->
+	<form method="GET" class="picker-form">
+		<AnchorPicker
+			{anchors}
+			{name}
+			bind:selected={draft.promptId}
+			onselect={(id) => {
+				draft.promptId = id;
+				emptyWarning = false;
+			}}
+		/>
+		<noscript>
+			<button type="submit" class="continue">{m.contribute_continue()}</button>
+		</noscript>
+	</form>
+
+	<form
+		method="POST"
+		class="write"
+		use:enhance={() => {
+			sending = true;
+			return async ({ result, update }) => {
+				sending = false;
+				// The draft is cleared only once the message is actually with the
+				// server. Any other outcome — offline, 502, a closed link — leaves
+				// every word exactly where it was.
+				if (result.type === 'success') clearDraft(store, token);
+				await update({ reset: false });
+			};
+		}}
+	>
+		<input type="hidden" name="prompt_id" value={draft.promptId ?? ''} />
+		<input type="hidden" name="author_timezone" value={timezone} />
+
+		{#if chosen && field1 && field2}
+			{#if example}
+				<WorkedExample text={example} />
+			{/if}
+
+			<ScaffoldField
+				id="what-happened"
+				fieldName={field1.key}
+				label={field1.label(name)}
+				hint={field1.hint?.(name)}
+				bind:value={draft.whatHappened}
+				lines={4}
+				onchange={() => (emptyWarning = false)}
+				onsettle={settle}
+			/>
+
+			{#if visibleNudge === 'more_detail'}
+				<NudgeNote nudge={visibleNudge} ondismiss={dismissNudge} />
+			{/if}
+
+			<ScaffoldField
+				id="why-it-mattered"
+				fieldName={field2.key}
+				label={field2.label(name)}
+				hint={field2.hint?.(name)}
+				bind:value={draft.whyItMattered}
+				lines={3}
+				onchange={() => {}}
+				onsettle={settle}
+			/>
+
+			{#if visibleNudge === 'one_time'}
+				<NudgeNote nudge={visibleNudge} ondismiss={dismissNudge} />
+			{/if}
+
+			<div class="who-from">
+				<label class="label" for="author-name">{m.contribute_name_label()}</label>
+				<p class="hint" id="author-name-hint">{m.contribute_name_hint({ name })}</p>
+				<input
+					id="author-name"
+					name="author_name"
+					type="text"
+					autocomplete="name"
+					bind:value={draft.authorName}
+					aria-describedby="author-name-hint"
+				/>
+			</div>
+
+			<!-- JS-only: the compressor is the point, and a raw 4 MB upload over a
+			     mobile connection is not a graceful degradation. Its absence costs
+			     the photo and never the message. -->
+			<PhotoAttach uploadPath="{page.url.pathname}/media" />
+		{:else}
+			<p class="start-hint">{m.contribute_start_hint()}</p>
+		{/if}
+
+		<footer class="send">
+			<p class="coach">{m.contribute_coach({ name })}</p>
+
+			{#if emptyWarning || failure === 'empty'}
+				<p class="problem" role="status" aria-live="polite">{m.contribute_error_empty()}</p>
+			{:else if failure === 'busy'}
+				<p class="problem" role="status" aria-live="polite">{m.contribute_error_busy()}</p>
+			{:else if failure === 'link'}
+				<p class="problem" role="status" aria-live="polite">{m.contribute_error_link()}</p>
+			{:else if failure === 'generic'}
+				<p class="problem" role="status" aria-live="polite">{m.contribute_error_generic()}</p>
+			{/if}
+
+			<!--
+				NEVER `disabled`. Not while sending, not while a nudge is showing,
+				not while the boxes are short. PROMPTS.md §4 — "Neither blocks
+				submission, ever" — and a button that greys itself out is the most
+				common way that rule gets broken by accident.
+
+				The click handler below refuses only one thing: an empty first box,
+				which is the same 22023 `submit_contribution` raises. It is a check
+				for "is there anything here", not for whether it is good enough.
+			-->
+			<button
+				type="submit"
+				class="primary"
+				onclick={(event) => {
+					if (canSubmit($state.snapshot(draft))) return;
+					event.preventDefault();
+					emptyWarning = true;
+					document.getElementById('what-happened')?.focus();
+				}}
+			>
+				{sending ? m.contribute_submit_sending() : m.contribute_submit({ name })}
+			</button>
+
+			<p class="reassure">{m.contribute_no_account()}</p>
+			{#if restored && store && draft.whatHappened.length > 0}
+				<p class="reassure">{m.contribute_saved_locally()}</p>
+			{/if}
+		</footer>
+	</form>
+{/if}
+
+<style>
+	.picker-form,
+	.write {
+		display: flex;
+		flex-direction: column;
+		gap: var(--av-space-lg);
+	}
+
+	.start-hint {
+		margin: 0;
+		font-family: var(--av-type-ui-base-family);
+		font-size: var(--av-type-ui-base-size);
+		line-height: var(--av-type-ui-base-line-height);
+		color: var(--av-colour-ink-dim);
+		text-wrap: pretty;
+	}
+
+	.who-from .label {
+		display: block;
+		font-family: var(--av-type-ui-small-family);
+		font-size: var(--av-type-ui-small-size);
+		line-height: var(--av-type-ui-small-line-height);
+		color: var(--av-colour-ink-dim);
+	}
+
+	/*
+	 * No `opacity` — see the note in ScaffoldField.svelte. The contrast gate
+	 * runs on the token at generation time; multiplying alpha over it in a
+	 * component puts the result past the last thing that checks.
+	 */
+	.who-from .hint {
+		margin: var(--av-space-xxs) 0 0;
+		font-family: var(--av-type-ui-small-family);
+		font-size: var(--av-type-ui-small-size);
+		line-height: var(--av-type-ui-small-line-height);
+		color: var(--av-colour-ink-dim);
+		text-wrap: pretty;
+	}
+
+	.who-from input {
+		display: block;
+		inline-size: 100%;
+		margin-block-start: var(--av-space-sm);
+		min-block-size: var(--av-layout-control-height);
+		padding: var(--av-space-md) var(--av-layout-row-padding-x);
+		border: 1px solid var(--av-colour-edge);
+		border-radius: var(--av-radius-input);
+		background: var(--av-colour-ground);
+		color: var(--av-colour-ink);
+		font-family: var(--av-type-prose-input-family);
+		font-size: var(--av-type-prose-input-size);
+		line-height: var(--av-type-prose-input-line-height);
+	}
+
+	.who-from input:focus-visible {
+		outline: 2px solid var(--av-colour-ink);
+		outline-offset: 1px;
+		border-color: var(--av-colour-ink);
+	}
+
+	.send {
+		display: flex;
+		flex-direction: column;
+		gap: var(--av-space-md);
+		margin-block-start: var(--av-space-base);
+	}
+
+	.coach,
+	.reassure,
+	.problem {
+		margin: 0;
+		font-family: var(--av-type-ui-small-family);
+		font-size: var(--av-type-ui-small-size);
+		line-height: var(--av-type-ui-small-line-height);
+		text-wrap: pretty;
+	}
+
+	.coach {
+		color: var(--av-colour-ink-dim);
+		max-inline-size: var(--av-measure-prose);
+	}
+
+	.problem {
+		color: var(--av-colour-ink-muted);
+	}
+
+	.reassure {
+		color: var(--av-colour-ink-dim);
+		text-align: center;
+	}
+
+	/*
+	 * The artboard's ink pill. `min-block-size` and padding, never `height`, so
+	 * "Send to Ananya" at 200% wraps to two lines and the button grows around it
+	 * instead of clipping (DESIGN.md §11).
+	 */
+	.primary,
+	.continue {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		inline-size: 100%;
+		min-block-size: var(--av-layout-control-height);
+		padding: var(--av-space-md) var(--av-space-xl);
+		border: 1px solid var(--av-colour-ink);
+		border-radius: var(--av-radius-pill);
+		background: var(--av-colour-ink);
+		color: var(--av-colour-surface);
+		font-family: var(--av-type-ui-large-family);
+		font-size: var(--av-type-ui-large-size);
+		line-height: var(--av-type-ui-large-line-height);
+		text-align: center;
+		text-wrap: pretty;
+		cursor: pointer;
+		transition: opacity var(--av-duration-micro-tap) var(--av-ease-micro-tap);
+	}
+
+	.primary:active {
+		opacity: 0.9;
+	}
+
+	.primary:focus-visible,
+	.continue:focus-visible {
+		outline: 2px solid var(--av-colour-ink);
+		outline-offset: 3px;
+	}
+</style>

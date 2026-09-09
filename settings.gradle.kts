@@ -22,3 +22,9 @@ dependencyResolutionManagement {
 rootProject.name = "appreciation-vault"
 
 include(":shared")
+
+// The Android vault app. A plain `com.android.application` module — NOT a multiplatform one —
+// so it is free to depend on Compose, which :shared must never do (DESIGN.md §12: the tokens
+// are generated Kotlin with no Compose types in them, and the Color/Dp/AnimationSpec conversion
+// lives here).
+include(":androidApp")

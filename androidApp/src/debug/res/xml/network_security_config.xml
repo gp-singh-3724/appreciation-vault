@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DEBUG ONLY. This file lives in src/debug/ and is merged into no other build type, so a
+  release APK carries neither it nor the manifest attribute that points at it.
+
+  Why it has to exist: the local Supabase stack listens on the DEVELOPER'S machine at
+  127.0.0.1:54321. Inside the emulator, "localhost" is the emulator, so the host is reached at
+  10.0.2.2 — over http, because the local stack terminates no TLS. Android has blocked cleartext
+  by default since API 28, so without this the debug app cannot talk to the local backend at all.
+
+  It is scoped to exactly one host. `cleartextTrafficPermitted="true"` on a bare <base-config>
+  would permit cleartext everywhere, which on a debug build that is also pointed at staging is
+  a real downgrade, not a theoretical one.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- The Android emulator's alias for the host machine's loopback. -->
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <!-- A physical device on the same Wi-Fi reaches the host by LAN address instead; add it
+             here rather than widening the base config. -->
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

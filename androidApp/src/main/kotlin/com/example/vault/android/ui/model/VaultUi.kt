@@ -1,0 +1,272 @@
+package com.example.vault.android.ui.model
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.ui.graphics.ImageBitmap
+import com.example.vault.shared.model.CalendarDate
+import com.example.vault.shared.model.EventDatePrecision
+import com.example.vault.shared.model.ItemBody
+import com.example.vault.shared.model.ItemId
+import com.example.vault.shared.model.ItemType
+import com.example.vault.shared.model.LanguageTag
+import com.example.vault.shared.model.MediaId
+import com.example.vault.shared.model.PersonId
+import com.example.vault.shared.model.PromptId
+import com.example.vault.shared.model.PromptIds
+import com.example.vault.shared.model.Provenance
+import com.example.vault.shared.model.RelationshipKind
+import com.example.vault.shared.model.RelationshipState
+import com.example.vault.shared.model.SurfacingOutcome
+import com.example.vault.shared.model.Visibility
+
+/**
+ * The screens' own view of the vault.
+ *
+ * Everything here is data the host already has; nothing in this file reads a database, a clock
+ * or the network. The screens are pure functions of [VaultContent] plus [VaultActions], which is
+ * what makes the previews at the bottom of this package real tests of the layouts.
+ */
+
+/**
+ * How many people have written, in a form that **cannot be rendered as a numeral**.
+ *
+ * `DESIGN.md` §13: a number turns love into a score. The constitution is enforced here
+ * structurally rather than by review — the only way out of this type is
+ * [com.example.vault.android.ui.copy.VaultCopy], and every accessor it offers returns a word.
+ */
+@JvmInline
+value class Voices(val magnitude: Int) {
+    init { require(magnitude >= 0) { "Voices cannot be negative" } }
+    val isNone: Boolean get() = magnitude == 0
+    val isOne: Boolean get() = magnitude == 1
+}
+
+/**
+ * A real photograph from a real phone (`DESIGN.md` §10). Bad crops, low resolution, tall thin
+ * chat screenshots.
+ *
+ * The bitmap is supplied by the host so this package needs no image-loading dependency, and
+ * [aspectRatio] is carried separately so the frame can reserve the right shape *before* the
+ * bytes arrive — a warm placeholder in the correct box, never a grey rectangle and never a
+ * spinner.
+ */
+@Immutable
+data class PhotoRef(
+    val mediaId: MediaId,
+    /** width / height, from `MediaObject.dimensions`. */
+    val aspectRatio: Float,
+    /** Null while loading or missing. The card is complete without it. */
+    val bitmap: ImageBitmap?,
+    /** A real description, not "image". Shown to TalkBack; never inferred from content. */
+    val description: String,
+)
+
+/** When the remembered thing happened, at the precision it is actually known to. */
+@Immutable
+data class OccurredOn(
+    val date: CalendarDate,
+    val precision: EventDatePrecision,
+)
+
+/** One item, as the reader needs it. */
+@Immutable
+data class ReaderCard(
+    val itemId: ItemId,
+    val type: ItemType,
+    val body: ItemBody?,
+    val bodyLang: LanguageTag,
+    /** `FEATURES.md` §1.1. Drives nothing visual — only what the screens refuse to do with it. */
+    val authoredByOwner: Boolean,
+    /** The contributor's display name. Null when the author is genuinely unknown. */
+    val attribution: String?,
+    val occurredOn: OccurredOn?,
+    val photo: PhotoRef?,
+)
+
+/**
+ * What the reader is currently holding. One thread, read one card at a time.
+ *
+ * A thread of one is the normal case for the moment of need; a thread of several is a person's
+ * words read end to end. Neither is a feed: there is exactly one card on screen, ever.
+ */
+@Immutable
+data class ReaderThread(
+    /** The eyebrow — usually a contributor's name. */
+    val title: String?,
+    /** Present when every card came from one person; used for the footer line. */
+    val fromPerson: String? = null,
+    val cards: List<ReaderCard>,
+)
+
+/**
+ * The words on the crisis surfaces, so the screens stay renderable without the `safety` package
+ * and so the host can hand them across already translated.
+ *
+ * `com.example.vault.android.safety.CrisisCopy` is the authored source — English and Hindi, with
+ * a register that is deliberately narrow (no urgency, no diagnosis, no permission-seeking, no
+ * numbers). The defaults below are the English strings, duplicated only so a preview and a
+ * screen with no host still say something sane; the host overwrites them per language.
+ */
+@Immutable
+data class CrisisText(
+    val entryLead: String = VaultDefaults.CRISIS_ENTRY_LEAD,
+    val entryLink: String = VaultDefaults.CRISIS_ENTRY_LINK,
+    val title: String = VaultDefaults.CRISIS_TITLE,
+    val intro: String = VaultDefaults.CRISIS_INTRO,
+    val reassurance: String = VaultDefaults.CRISIS_REASSURANCE,
+    /** Rendered as a quiet closing line, never as a row and never first. */
+    val emergencySentence: String? = null,
+    val privacyNote: String = VaultDefaults.CRISIS_PRIVACY,
+)
+
+/** One place to reach at 3am. Present from v1 (`IDEA.md` §6.1). */
+@Immutable
+data class CrisisResource(
+    val name: String,
+    val description: String,
+    val availability: String,
+    val dial: String? = null,
+    val sms: String? = null,
+    val url: String? = null,
+)
+
+/**
+ * A person who has written, and the three controls the owner has over them
+ * (`FEATURES.md` §4.3, `IDEA.md` §6.2).
+ */
+@Immutable
+data class PersonRow(
+    val personId: PersonId,
+    val displayName: String,
+    val kind: RelationshipKind,
+    val state: RelationshipState,
+    /** `Relationship.surfaceable_unprompted_default` — the bereavement/estrangement switch. */
+    val surfaceableUnprompted: Boolean,
+    /** The owner's column, applied across this person's items. */
+    val visibility: Visibility,
+)
+
+/** Which of the four add flows the owner chose. */
+enum class AddKind {
+    /** A photo from the camera roll. Owner's own material. */
+    PHOTO,
+
+    /** A screenshot of something *someone else* wrote. Not the owner's words. */
+    SAVED_MESSAGE,
+
+    /** A note to self. */
+    NOTE,
+
+    /** Something the owner did. */
+    MILESTONE,
+    ;
+
+    val itemType: ItemType
+        get() = when (this) {
+            PHOTO -> ItemType.PHOTO
+            SAVED_MESSAGE -> ItemType.SAVED_MESSAGE
+            NOTE -> ItemType.NOTE
+            MILESTONE -> ItemType.MILESTONE
+        }
+
+    /**
+     * A saved screenshot arrives by import, not by self-authorship.
+     * `FEATURES.md` §3.1: *"an imported screenshot is authored by someone else but added by the
+     * owner"* — so it is `IMPORTED`, and [authoredByOwner] below is false for it.
+     */
+    val provenance: Provenance
+        get() = if (this == SAVED_MESSAGE) Provenance.IMPORTED else Provenance.SELF
+
+    /**
+     * The single most important flag in the schema. It is **not** derived from who is holding
+     * the phone: the owner adding a screenshot of their sister's message is adding their
+     * sister's words, and those words must keep their right to outrank the owner's own.
+     */
+    val authoredByOwner: Boolean get() = this != SAVED_MESSAGE
+
+    val promptId: PromptId get() = PromptIds.sentinelFor(itemType, provenance)
+}
+
+/** A finished draft, handed to the host to persist and push. */
+@Immutable
+data class NewItem(
+    val kind: AddKind,
+    val body: ItemBody?,
+    val photo: PhotoRef?,
+    val eventDate: CalendarDate? = null,
+    val eventDatePrecision: EventDatePrecision = EventDatePrecision.UNKNOWN,
+    /** Only ever set for [AddKind.SAVED_MESSAGE]: who the words actually came from. */
+    val attributedTo: String? = null,
+) {
+    val type: ItemType get() = kind.itemType
+    val provenance: Provenance get() = kind.provenance
+    val authoredByOwner: Boolean get() = kind.authoredByOwner
+    val promptId: PromptId get() = kind.promptId
+}
+
+/** Everything the screens render. Assembled by the host from the local database. */
+@Immutable
+data class VaultContent(
+    /**
+     * False means the empty state, which is the most important screen in the app
+     * (`DESIGN.md` §8) and a seeding flow rather than a shrug.
+     */
+    val hasAnything: Boolean = false,
+    /** Never rendered as a numeral — see [Voices]. */
+    val voices: Voices = Voices(0),
+    /** Null until the host has chosen one item to serve. */
+    val thread: ReaderThread? = null,
+    val people: List<PersonRow> = emptyList(),
+    val crisisResources: List<CrisisResource> = emptyList(),
+    /** Set by the host after the system photo picker returns. */
+    val pickedPhoto: PhotoRef? = null,
+    /** Supplied by the host from `CrisisBinding`, already in the reader's language. */
+    val crisisText: CrisisText = CrisisText(),
+)
+
+/**
+ * Everything the screens ask the host to do. No screen performs a side effect itself, so a
+ * preview is a complete rendering of a real state.
+ */
+@Stable
+class VaultActions(
+    val onAdd: (NewItem) -> Unit = {},
+    /** Launches the system photo picker. The result comes back as [VaultContent.pickedPhoto]. */
+    val onChoosePhoto: (AddKind) -> Unit = {},
+    val onClearPickedPhoto: () -> Unit = {},
+    /** The quiet route out of the empty state: start collecting for somebody else. */
+    val onWriteForSomeoneElse: () -> Unit = {},
+    /**
+     * "Serve me one." The host runs `SurfacingEngine.select` and puts a single-card thread on
+     * [VaultContent.thread]. Never a list — `FEATURES.md` §4.4.
+     */
+    val onAskForOne: () -> Unit = {},
+    /** Read one person's words, in order, one at a time. */
+    val onReadPerson: (PersonId) -> Unit = {},
+    val onSetPersonVisibility: (PersonId, Visibility) -> Unit = { _, _ -> },
+    val onSetPersonSurfaceable: (PersonId, Boolean) -> Unit = { _, _ -> },
+    /** Dial, text or open. The screens never do this themselves. */
+    val onCrisisResource: (CrisisResource) -> Unit = {},
+    /** IDs only, never content (`FEATURES.md` §3). */
+    val onSurfacingOutcome: (ItemId, SurfacingOutcome) -> Unit = { _, _ -> },
+)
+
+
+/**
+ * The English fallbacks for [CrisisText].
+ *
+ * They live here rather than in `VaultCopy` because they are the one piece of copy in this
+ * package that has a second, authoritative home — `safety.CrisisCopy` — and keeping them
+ * adjacent to the type that carries them makes the duplication visible instead of hidden.
+ */
+internal object VaultDefaults {
+    const val CRISIS_ENTRY_LEAD = "If you want to talk to someone tonight —"
+    const val CRISIS_ENTRY_LINK = "here is who to call"
+    const val CRISIS_TITLE = "Who to call"
+    const val CRISIS_INTRO = "These are free, confidential, and answered by people."
+    const val CRISIS_REASSURANCE =
+        "You do not have to be in crisis to call one. Most of the people who ring are having " +
+            "an ordinary bad night."
+    const val CRISIS_PRIVACY =
+        "Opening this page is not recorded in your vault and nobody is told about it."
+}

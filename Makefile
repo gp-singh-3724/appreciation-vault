@@ -75,7 +75,10 @@ clean:
 
 db-test: ## reset, then run the SQL verification suite (tests mutate seed state)
 	@supabase db reset >/dev/null 2>&1 || (echo "local stack not running — make db-up" && exit 1)
-	@for f in supabase/tests/*.sql; do \
+	@# Files starting with _ are helpers, not tests. _shim.sql in particular stands in
+	@# for Supabase's auth schema on a bare cluster and FAILS against the real stack,
+	@# which owns schema auth. Its own header says it must not load when the stack is up.
+	@for f in $$(ls supabase/tests/*.sql | grep -v '/_'); do \
 	  echo "--- $$f"; \
 	  psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f $$f 2>&1 \
 	    | grep -E "NOTICE|ERROR" | sed 's/^psql.*NOTICE:  //'; \

@@ -5,7 +5,6 @@
 	"skip_to_content": "सामग्री पर जाएँ",
 
 	"contribute_heading": "{name} के लिए कुछ लिखिए",
-	"contribute_scaffold_notice": "यह सिर्फ़ ढाँचा है। लिखने का फ़ॉर्म माइलस्टोन 2 में आएगा।",
 	"vault_heading": "वॉल्ट",
 	"vault_scaffold_notice": "यह सिर्फ़ ढाँचा है। वेब वॉल्ट माइलस्टोन 2 में आएगा।",
 	"link_not_valid": "यह लिंक मान्य नहीं है।",
@@ -46,5 +45,61 @@
 	"prompt_other_f2_label": "यह क्यों मायने रखता है",
 
 	"nudge_more_detail": "यह कहाँ की बात है, या लगभग कब की?",
-	"nudge_one_time": "कोई एक मौक़ा जब आपने यह देखा?"
+	"nudge_one_time": "कोई एक मौक़ा जब आपने यह देखा?",
+	"nudge_dismiss": "जैसा है वैसा ही रहने दीजिए",
+
+	"contribute_for_name": "आप {name} के लिए लिख रहे हैं",
+	"contribute_occasion_birthday": "{name} का जन्मदिन {date} को है",
+	"contribute_occasion_generic": "{name} के लिए — {date}",
+	"contribute_occasion_undated": "{name} के लिए",
+
+	"contribute_pick_heading": "आप {name} के बारे में क्या बताना चाहेंगे",
+	"contribute_pick_hint": "कोई एक चुनिए। कोई ग़लत चुनाव नहीं है।",
+	"contribute_start_hint": "ऊपर से कोई एक चुनिए, फिर दो ख़ाने खुलेंगे।",
+	"contribute_continue": "आगे बढ़िए",
+
+	"contribute_example_label": "किसी और ने यह लिखा था",
+	"example_showed_up": "जब पापा अस्पताल में थे, तब आपका चार घंटे गाड़ी चलाकर आना और मेरे पास चुपचाप बैठना — वही सही था।",
+	"example_unnoticed_strength": "लोग जो बताते हैं, वह आपको याद रह जाता है। बड़ी बातें नहीं — छोटी वाली। मेरी बहन का नाम। वह इम्तिहान जिसका मुझे डर था। इससे लोगों को लगता है कि कोई उन्हें संभाले हुए है।",
+	"example_moment": "नानी के अंतिम संस्कार पर जो बात सबके मन में थी, वह आपने कही — और बहुत नरमी से कही। उसके बाद से वह बात अक्सर याद आती है।",
+	"example_said": "आपने कहा था, ‘आज ही तय करना ज़रूरी नहीं है।’ उसके बाद से यह बात लगभग चालीस और लोगों तक पहुँची है, और हर बार यह ज़िक्र ज़रूर होता है कि यह कहाँ से मिली।",
+	"example_counterfactual": "आपने कहा था कि फिर भी अर्ज़ी दे दो। दो बार कहा। मेरा तय हो चुका था कि नहीं देनी है। आख़िर में वह मिल भी गई, और मुझे नहीं लगता कि आपको पता है कि यह आपकी वजह से हुआ।",
+
+	"contribute_coach": "जो सचमुच हुआ, वही लिखिए। बुरे दिन में {name} को वही सहारा देगा।",
+
+	"contribute_photo_add": "फ़ोटो जोड़िए",
+	"contribute_photo_hint": "अगर कोई हो तो। यह आपकी बात के साथ जाएगी।",
+	"contribute_photo_remove": "फ़ोटो हटाइए",
+	"contribute_photo_preparing": "फ़ोटो तैयार की जा रही है…",
+	"contribute_photo_failed": "यह फ़ोटो नहीं जुड़ पाई। आपकी बात फिर भी भेजी जा सकती है।",
+	"contribute_photo_wrong_kind": "यह फ़ाइल फ़ोटो नहीं है।",
+
+	"contribute_name_label": "आपका नाम",
+	"contribute_name_hint": "ताकि {name} को पता चले कि यह किसकी ओर से है",
+
+	"contribute_submit": "{name} को भेजिए",
+	"contribute_submit_sending": "भेजा जा रहा है…",
+	"contribute_no_account": "किसी खाते की ज़रूरत नहीं",
+	"contribute_saved_locally": "आप जो लिख रहे हैं, वह इसी फ़ोन पर सुरक्षित रहता है।",
+	"contribute_error_empty": "पहले ख़ाने में कुछ लिखिए, फिर यह भेजा जा सकता है।",
+	"contribute_error_generic": "यह भेजा नहीं जा सका। आपकी बात यहीं सुरक्षित है — एक बार फिर कोशिश कीजिए।",
+	"contribute_error_busy": "एक साथ बहुत कुछ आ रहा है। थोड़ी देर रुककर फिर भेजिए।",
+	"contribute_error_link": "यह लिंक अब काम नहीं करता, और आपकी बात भेजी नहीं जा सकी।",
+
+	"contribute_sent_heading": "आपकी बात {name} तक पहुँच गई",
+	"contribute_sent_body": "यह {name} के वॉल्ट में उस दिन तक सुरक्षित रहेगी, और उस दिन पढ़ने के लिए सामने आ जाएगी।",
+	"contribute_own_vault_offer": "हो सकता है कोई आपके लिए भी ऐसी बातें जमा कर रहा हो।",
+	"contribute_own_vault_cta": "अपना वॉल्ट शुरू कीजिए",
+
+	"contribute_undo_offer": "मन बदल गया?",
+	"contribute_undo_cta": "इसे वापस ले लीजिए",
+	"contribute_undo_note": "आपने जो लिखा है, उस तक वापस पहुँचने का यही एक रास्ता है। यह लिंक जिसके पास होगा, उसके हाथ में इसे वापस लेने का रास्ता भी होगा — इसलिए इसे अपने पास ही रखिए।",
+	"contribute_undo_heading": "आपने जो लिखा था, उसे वापस लीजिए",
+	"contribute_undo_confirm": "हाँ, वापस ले लीजिए",
+	"contribute_undo_done": "यह वापस ले ली गई है। इसका कुछ भी बाक़ी नहीं रहा।",
+
+	"contribute_unavailable_heading": "अभी कुछ ठीक से काम नहीं कर रहा",
+	"contribute_unavailable_body": "यह गड़बड़ हमारी तरफ़ से है, लिंक में नहीं। कुछ मिनट बाद इसे फिर से खोलिए — लिंक ठीक है, और आपने जो लिखा था वह भी सुरक्षित है।",
+	"contribute_link_invalid_heading": "यह लिंक अब खुला नहीं है",
+	"contribute_link_invalid_body": "हो सकता है इसे बंद कर दिया गया हो, या वह दिन बीत चुका हो। जिसने आपको यह भेजा था, उनसे नया लिंक माँगिए।"
 }
