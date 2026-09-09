@@ -1,0 +1,102 @@
+# Appreciation Vault — Supabase local stack.
+#
+# VERIFICATION NOTE. Docker/colima is not running on this machine, so
+# `supabase start` was never executed and this file has NOT been validated by
+# the CLI. It parses as TOML and every key here appears in the reference config
+# emitted by `supabase init` (CLI 2.117.0). Keys not listed take CLI defaults.
+#
+# Production project region: Mumbai / ap-south-1 (TECH.md §3.1). Set that when
+# the project is created; it is not a config.toml concern.
+
+project_id = "appreciation-vault"
+
+[api]
+enabled = true
+port = 54321
+# Only `public` is exposed. Schema `app` holds the stamp allocator, the RLS
+# helpers and the scheduler, and must never appear on the Data API.
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+# Explicit GRANTs only. 0002 revokes everything from anon/authenticated and then
+# hands back exactly the columns each role may touch; a table added later must
+# not become readable just because it was created.
+auto_expose_new_tables = false
+
+[db]
+port = 54322
+shadow_port = 54320
+health_timeout = "2m"
+# Match the cloud project. Verified locally against PostgreSQL 17.11.
+major_version = 17
+
+[db.pooler]
+enabled = false
+port = 54329
+pool_mode = "transaction"
+default_pool_size = 20
+max_client_conn = 100
+
+[db.migrations]
+enabled = true
+schema_paths = []
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+# TECH.md §9 defers realtime/websockets. Nothing subscribes.
+[realtime]
+enabled = false
+
+# Media lives on Cloudflare R2, never Supabase Storage (TECH.md §7.0): R2 has
+# zero egress, and egress is the cost that would kill this product (C2).
+[storage]
+enabled = false
+
+[studio]
+enabled = true
+port = 54323
+api_url = "http://127.0.0.1"
+
+# Local mail catcher. Production uses Resend — Supabase's built-in SMTP is
+# rate-limited to a few emails per hour and is unusable even at pilot scale
+# (TECH.md §7.0 gotcha 2).
+[local_smtp]
+enabled = true
+port = 54324
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:5173"
+additional_redirect_urls = ["http://127.0.0.1:5173", "http://127.0.0.1:3000"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+enable_signup = true
+# Contributors never authenticate at all (TECH.md §8) — they are anon holding a
+# link secret. Anonymous sign-in would create accounts nobody asked for.
+enable_anonymous_sign_ins = false
+enable_manual_linking = false
+minimum_password_length = 8
+
+[auth.email]
+enable_signup = true
+enable_confirmations = false
+max_frequency = "1s"
+otp_length = 6
+otp_expiry = 3600
+
+[auth.sms]
+enable_signup = false
+enable_confirmations = false
+
+# Google Sign-In via Credential Manager (TECH.md §8). Enabled per-environment
+# from secrets; left off locally so `supabase start` needs no credentials.
+[auth.external.google]
+enabled = false
+client_id = ""
+secret = ""
+
+[analytics]
+enabled = false

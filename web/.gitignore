@@ -1,0 +1,10 @@
+# Paraglide output — generated from messages/*.json at build time.
+/src/lib/paraglide
+
+# SvelteKit / adapter output. (The repo root .gitignore also covers
+# node_modules, .svelte-kit, .wrangler and build.)
+/.svelte-kit
+/build
+
+# NOTE: src/lib/styles/tokens.generated.css is COMMITTED on purpose — see the
+# repo root .gitignore and DESIGN.md §12. Do not add it here.

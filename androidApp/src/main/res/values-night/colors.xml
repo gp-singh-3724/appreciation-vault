@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- See values/colors.xml. This is AvColours.dark.ground — #14110E. -->
+<resources>
+    <color name="av_window_ground">#FF14110E</color>
+</resources>

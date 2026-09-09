@@ -1,0 +1,105 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+
+	"app_name": "Appreciation Vault",
+	"skip_to_content": "Skip to content",
+
+	"contribute_heading": "Write something for {name}",
+	"vault_heading": "The vault",
+	"vault_scaffold_notice": "Scaffold only. The read-only web vault is milestone 2.",
+	"link_not_valid": "This link is not valid.",
+
+	"theme_dark": "Dark",
+	"theme_light": "Light",
+	"locale_en": "English",
+	"locale_hi": "हिन्दी",
+
+	"prompt_showed_up_title": "A time {name} showed up for you",
+	"prompt_showed_up_f1_label": "What happened",
+	"prompt_showed_up_f1_hint": "Where were you, and what did {name} do?",
+	"prompt_showed_up_f2_label": "What it meant",
+	"prompt_showed_up_f2_hint": "What would you want {name} to know about it now?",
+
+	"prompt_unnoticed_strength_title": "Something {name} is good at without realising it",
+	"prompt_unnoticed_strength_f1_label": "When you noticed it",
+	"prompt_unnoticed_strength_f1_hint": "One time you saw {name} do it",
+	"prompt_unnoticed_strength_f2_label": "What {name} is good at",
+	"prompt_unnoticed_strength_f2_hint": "Say it plainly",
+
+	"prompt_moment_title": "A moment with {name} you still think about",
+	"prompt_moment_f1_label": "The moment",
+	"prompt_moment_f1_hint": "When was it, and what happened?",
+	"prompt_moment_f2_label": "Why it stayed with you",
+
+	"prompt_said_title": "Something {name} said that stuck with you",
+	"prompt_said_f1_label": "What {name} said",
+	"prompt_said_f1_hint": "As close to those words as you can remember",
+	"prompt_said_f2_label": "When it was said, and why it mattered",
+
+	"prompt_counterfactual_title": "Something that would have gone worse without {name}",
+	"prompt_counterfactual_f1_label": "What {name} did",
+	"prompt_counterfactual_f2_label": "What might have happened otherwise",
+
+	"prompt_other_title": "Something else",
+	"prompt_other_f1_label": "What happened",
+	"prompt_other_f2_label": "Why it mattered",
+
+	"nudge_more_detail": "Can you say where you were, or roughly when this was?",
+	"nudge_one_time": "What is one time you saw that?",
+	"nudge_dismiss": "Leave it as it is",
+
+	"contribute_for_name": "You are writing for {name}",
+	"contribute_occasion_birthday": "{name}’s birthday is on {date}",
+	"contribute_occasion_generic": "For {name}, on {date}",
+	"contribute_occasion_undated": "For {name}",
+
+	"contribute_pick_heading": "What do you want to tell {name} about",
+	"contribute_pick_hint": "Pick one. There is no wrong choice.",
+	"contribute_start_hint": "Pick one above, and two boxes will open.",
+	"contribute_continue": "Continue",
+
+	"contribute_example_label": "Someone else wrote",
+	"example_showed_up": "When my dad was in hospital you drove four hours and sat with me and didn’t say anything, and that was the right thing.",
+	"example_unnoticed_strength": "You remember what people tell you. Not the big things — the small ones. My sister’s name. The exam I was dreading. It makes people feel held.",
+	"example_moment": "At Nani’s funeral you said the thing everyone was thinking, and you said it kindly. I have thought about that a lot since.",
+	"example_said": "You said “you don’t have to decide tonight.” I have used that sentence on about forty other people since, and I always say where I got it.",
+	"example_counterfactual": "You told me to apply for it anyway. Twice. I had already decided not to. I got it in the end, and I don’t think you know that was you.",
+
+	"contribute_coach": "Say what actually happened. That is the part {name} will be able to believe on a bad day.",
+
+	"contribute_photo_add": "Add a photo",
+	"contribute_photo_hint": "If you have one. It goes with your words.",
+	"contribute_photo_remove": "Remove the photo",
+	"contribute_photo_preparing": "Getting the photo ready…",
+	"contribute_photo_failed": "That photo could not be attached. You can still send your words.",
+	"contribute_photo_wrong_kind": "That file is not a photo.",
+
+	"contribute_name_label": "Your name",
+	"contribute_name_hint": "So {name} knows who this is from",
+
+	"contribute_submit": "Send to {name}",
+	"contribute_submit_sending": "Sending…",
+	"contribute_no_account": "No account needed",
+	"contribute_saved_locally": "Saved on this phone as you write.",
+	"contribute_error_empty": "Write something in the first box, and this is ready to go.",
+	"contribute_error_generic": "That did not send. Your words are still here — try once more.",
+	"contribute_error_busy": "A lot is arriving at once. Wait a moment and send again.",
+	"contribute_error_link": "This link has stopped working, and your words were not sent.",
+
+	"contribute_sent_heading": "It is with {name} now",
+	"contribute_sent_body": "It sits in {name}’s vault until the day, and then it is there to read.",
+	"contribute_own_vault_offer": "Someone could be collecting these for you too.",
+	"contribute_own_vault_cta": "Start a vault of your own",
+
+	"contribute_undo_offer": "Changed your mind?",
+	"contribute_undo_cta": "Take it back",
+	"contribute_undo_note": "That link is the only way back to what you wrote, and anyone who has it can take it back. Keep it to yourself.",
+	"contribute_undo_heading": "Take back what you wrote",
+	"contribute_undo_confirm": "Yes, take it back",
+	"contribute_undo_done": "It has been taken back. Nothing of it remains.",
+
+	"contribute_unavailable_heading": "Something is not working right now",
+	"contribute_unavailable_body": "This is on our side, not on the link. Give it a few minutes and open it again — the link still works, and anything you had written is still here.",
+	"contribute_link_invalid_heading": "This link is no longer open",
+	"contribute_link_invalid_body": "It may have been closed, or the day may have passed. Ask whoever sent it to you for a new one."
+}

@@ -1,0 +1,224 @@
+package com.example.vault.android.ui.copy
+
+import com.example.vault.android.ui.model.OccurredOn
+import com.example.vault.android.ui.model.Voices
+import com.example.vault.shared.model.EventDatePrecision
+import java.time.Month
+import java.time.format.TextStyle
+import java.util.Locale
+
+/**
+ * Every word the screens say.
+ *
+ * Copy lives here rather than in `res/values/strings.xml` for one reason that matters: this
+ * package is where the constitution is enforced. `DESIGN.md` §13 forbids a counter anywhere in
+ * the product, and the only functions in this file that take a quantity return **words**. There
+ * is no `Int.toString()` on a magnitude anywhere below, and adding one would be visible in a
+ * diff of a single file.
+ *
+ * (`design/Main.dc.html` carries a `"1 of 6"` counter as a canvas placeholder. It is not built.
+ * [position] is what ships.)
+ */
+object VaultCopy {
+
+    // ── the empty state — DESIGN.md §8.1, design/Empty.dc.html ──────────────────────────────
+
+    const val EMPTY_EYEBROW = "Your vault"
+    const val EMPTY_HEADLINE = "There is nothing here yet."
+    const val EMPTY_BODY =
+        "Most people already have some of this saved somewhere. Start with what you have."
+
+    const val EMPTY_PHOTO_LABEL = "Add a photo"
+    const val EMPTY_PHOTO_SUB = "One that means something to you"
+    const val EMPTY_SAVED_LABEL = "Save a message someone sent you"
+    const val EMPTY_SAVED_SUB = "A screenshot, an email, a card"
+    const val EMPTY_MILESTONE_LABEL = "Note something you did"
+    const val EMPTY_MILESTONE_SUB = "Something you were proud of"
+
+    const val EMPTY_WRITE_LABEL = "Write for someone else"
+    const val EMPTY_WRITE_SUB = "Collect messages for their birthday"
+
+    // ── add your own — design/AddYourOwn.dc.html ────────────────────────────────────────────
+
+    const val ADD_EYEBROW = "Add to your vault"
+    const val ADD_PHOTO_LABEL = "Photo"
+    const val ADD_PHOTO_SUB = "From your camera roll"
+    const val ADD_SAVED_LABEL = "Something someone sent you"
+    const val ADD_SAVED_SUB = "A screenshot of a message or an email"
+    const val ADD_NOTE_LABEL = "A note"
+    const val ADD_NOTE_SUB = "Written by you, for you"
+    const val ADD_MILESTONE_LABEL = "Something you did"
+    const val ADD_MILESTONE_SUB = "A day worth keeping hold of"
+    const val ADD_FOOTNOTE =
+        "Anything you add stays yours alone. It sits behind what other people wrote, " +
+            "never in front of it."
+
+    // ── the composer ────────────────────────────────────────────────────────────────────────
+
+    const val COMPOSE_SAVE = "Keep this"
+    const val COMPOSE_CHOOSE_PHOTO = "Choose a photo"
+    const val COMPOSE_REPLACE_PHOTO = "Choose a different photo"
+    const val COMPOSE_REMOVE_PHOTO = "Remove this photo"
+    const val COMPOSE_OPTIONAL = "You can leave this empty."
+
+    const val COMPOSE_PHOTO_TITLE = "A photo"
+    const val COMPOSE_PHOTO_WHAT = "What is this?"
+    const val COMPOSE_PHOTO_WHY = "Why you kept it"
+
+    const val COMPOSE_SAVED_TITLE = "Something someone sent you"
+    const val COMPOSE_SAVED_WHO = "Who wrote it"
+    const val COMPOSE_SAVED_WHO_HINT = "A name, so it reads as theirs and not as yours"
+    const val COMPOSE_SAVED_WHAT = "What they said"
+    const val COMPOSE_SAVED_WHY = "Why it stayed with you"
+    const val COMPOSE_SAVED_NOTE =
+        "These are their words, not yours. The vault keeps that difference, and their words " +
+            "come first when something is shown to you."
+
+    const val COMPOSE_NOTE_TITLE = "A note"
+    const val COMPOSE_NOTE_WHAT = "What happened"
+    const val COMPOSE_NOTE_WHY = "Why it mattered"
+
+    const val COMPOSE_MILESTONE_TITLE = "Something you did"
+    const val COMPOSE_MILESTONE_WHAT = "What you did"
+    const val COMPOSE_MILESTONE_WHY = "Why it was hard, or why it counted"
+    const val COMPOSE_MILESTONE_WHEN = "When"
+    const val COMPOSE_MILESTONE_WHEN_HINT = "A year is enough. A month if you remember it."
+
+    // ── the reader — design/Reader.dc.html ──────────────────────────────────────────────────
+
+    const val READER_BACK = "Back"
+    const val READER_PREVIOUS = "The one before"
+    const val READER_NEXT = "The next one"
+    const val READER_OWN_WORDS = "You"
+    const val READER_END = "That is all of them."
+    const val READER_END_SUB = "They will be here whenever you want them."
+
+    // ── the moment of need — design/Moment.dc.html ──────────────────────────────────────────
+
+    const val MOMENT_READ_ONE = "Read one"
+    const val MOMENT_ONE_AT_A_TIME = "One at a time. Nothing to scroll."
+    const val MOMENT_NOTHING_YET =
+        "Nothing has been written for you yet. What you have added is still here."
+    const val MOMENT_ADD = "Add to your vault"
+    const val MOMENT_PEOPLE = "The people who wrote"
+
+    // ── crisis resources — IDEA.md §6.1 ─────────────────────────────────────────────────────
+    //
+    // The prose on that screen is NOT here. It lives in `safety.CrisisCopy`, translated, beside
+    // the directory's verification banner — translating those strings is a duty-of-care ticket,
+    // not a localisation one, and they belong next to the numbers they introduce. What is left
+    // below is the three verbs, which describe the row's affordance rather than the resource.
+
+    const val CRISIS_CALL = "Call"
+    const val CRISIS_TEXT = "Text"
+    const val CRISIS_OPEN = "Open"
+
+    // ── people — FEATURES.md §4.3, IDEA.md §6.2 ─────────────────────────────────────────────
+
+    const val PEOPLE_EYEBROW = "The people who wrote"
+    const val PEOPLE_LEAD =
+        "Whatever you choose here, their words stay in your vault. Nothing is deleted and " +
+            "nothing is lost."
+
+    const val PERSON_READ = "Read their words"
+
+    const val PERSON_PLACEMENT_TITLE = "Where their words sit"
+    const val PERSON_PLACEMENT_NORMAL = "In your vault"
+    const val PERSON_PLACEMENT_NORMAL_SUB = "They come up as you read, like everyone else's."
+    const val PERSON_PLACEMENT_ARCHIVED = "Set aside"
+    const val PERSON_PLACEMENT_ARCHIVED_SUB =
+        "Kept, but out of the way. You will only see them if you go looking."
+    const val PERSON_PLACEMENT_HIDDEN = "Hidden for now"
+    const val PERSON_PLACEMENT_HIDDEN_SUB =
+        "Nothing of theirs appears anywhere until you change this. Still exported, still yours."
+
+    const val PERSON_UNPROMPTED_TITLE = "Let their words reach you unasked"
+    const val PERSON_UNPROMPTED_SUB =
+        "When this is off, their words only ever appear because you opened them. Nothing from " +
+            "them will arrive on its own."
+    const val PERSON_UNPROMPTED_WHY =
+        "Worth deciding deliberately for someone who has died, or someone you have stepped " +
+            "away from. Arriving unannounced is the best thing this app does, or the worst, " +
+            "and the difference is entirely whether you chose it."
+
+    const val PERSON_BLOCKED_NOTE =
+        "You blocked this person. Nothing of theirs is shown, surfaced, printed or exported."
+
+    fun personState(state: com.example.vault.shared.model.RelationshipState): String? =
+        when (state) {
+            com.example.vault.shared.model.RelationshipState.ACTIVE -> null
+            com.example.vault.shared.model.RelationshipState.ARCHIVED -> "Set aside"
+            com.example.vault.shared.model.RelationshipState.DECEASED -> "No longer with us"
+            com.example.vault.shared.model.RelationshipState.BLOCKED -> "Blocked"
+        }
+
+    // ── quantities, always as words ─────────────────────────────────────────────────────────
+
+    /**
+     * "Six people have written for you." — `design/Moment.dc.html`.
+     *
+     * Words, never a numeral. The brief on this is explicit and it is the single easiest way to
+     * destroy the premise of the product.
+     */
+    fun peopleHaveWritten(voices: Voices): String = when {
+        voices.isNone -> MOMENT_NOTHING_YET
+        voices.isOne -> "One person has written for you."
+        else -> "${capitalise(word(voices.magnitude))} people have written for you."
+    }
+
+    /** "Four from Priya" — the reader footer. */
+    fun fromPerson(cards: Int, name: String): String =
+        if (cards == 1) "One from $name" else "${capitalise(word(cards))} from $name"
+
+    /**
+     * Spoken position, for TalkBack. Words here too; there is no numeral in this product, and a
+     * screen reader announcing "3 of 17" would reintroduce the score the whole design refuses.
+     *
+     * Past twenty the honest answer is that the reader is somewhere in a long thread, so it says
+     * that rather than inventing an ordinal nobody can hold in their head anyway.
+     */
+    fun position(index: Int, total: Int): String = when {
+        total <= 1 -> "The only one"
+        total > ORDINALS.lastIndex -> "One of many"
+        else -> "${capitalise(ordinal(index + 1))} of ${word(total)}"
+    }
+
+    /** Cardinals to twenty, then a word that is honest about not counting. */
+    fun word(magnitude: Int): String = CARDINALS.getOrElse(magnitude) { "many" }
+
+    fun ordinal(position: Int): String = ORDINALS.getOrElse(position) { "one of the later" }
+
+    private val CARDINALS = listOf(
+        "no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+        "eighteen", "nineteen", "twenty",
+    )
+
+    private val ORDINALS = listOf(
+        "", "the first", "the second", "the third", "the fourth", "the fifth", "the sixth",
+        "the seventh", "the eighth", "the ninth", "the tenth", "the eleventh", "the twelfth",
+        "the thirteenth", "the fourteenth", "the fifteenth", "the sixteenth", "the seventeenth",
+        "the eighteenth", "the nineteenth", "the twentieth",
+    )
+
+    private fun capitalise(text: String): String =
+        if (text.isEmpty()) text else text[0].uppercaseChar() + text.substring(1)
+
+    // ── dates ───────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * A date is not a count. It is rendered at the precision it is actually known to, so an
+     * `event_date` of "sometime in 2019" never prints as "1 January 2019".
+     */
+    fun occurredLabel(occurredOn: OccurredOn?, locale: Locale = Locale.getDefault()): String? {
+        val on = occurredOn ?: return null
+        val month = runCatching { Month.of(on.date.month).getDisplayName(TextStyle.FULL, locale) }
+            .getOrNull()
+        return when (on.precision) {
+            EventDatePrecision.DAY -> month?.let { "${on.date.day} $it ${on.date.year}" }
+            EventDatePrecision.MONTH -> month?.let { "$it ${on.date.year}" }
+            EventDatePrecision.YEAR -> on.date.year.toString()
+            EventDatePrecision.UNKNOWN -> null
+        }
+    }
+}

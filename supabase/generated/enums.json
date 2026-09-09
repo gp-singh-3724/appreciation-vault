@@ -1,0 +1,205 @@
+[
+  {
+    "schema": "app",
+    "name": "job_state",
+    "values": [
+      "pending",
+      "claimed",
+      "done",
+      "failed",
+      "needs_attention",
+      "cancelled"
+    ]
+  },
+  {
+    "schema": "auth",
+    "name": "aal_level",
+    "values": [
+      "aal1",
+      "aal2",
+      "aal3"
+    ]
+  },
+  {
+    "schema": "auth",
+    "name": "code_challenge_method",
+    "values": [
+      "s256",
+      "plain"
+    ]
+  },
+  {
+    "schema": "auth",
+    "name": "factor_status",
+    "values": [
+      "unverified",
+      "verified"
+    ]
+  },
+  {
+    "schema": "auth",
+    "name": "factor_type",
+    "values": [
+      "totp",
+      "webauthn",
+      "phone"
+    ]
+  },
+  {
+    "schema": "auth",
+    "name": "oauth_authorization_status",
+    "values": [
+      "pending",
+      "approved",
+      "denied",
+      "expired"
+    ]
+  },
+  {
+    "schema": "auth",
+    "name": "oauth_client_type",
+    "values": [
+      "public",
+      "confidential"
+    ]
+  },
+  {
+    "schema": "auth",
+    "name": "oauth_registration_type",
+    "values": [
+      "dynamic",
+      "manual"
+    ]
+  },
+  {
+    "schema": "auth",
+    "name": "oauth_response_type",
+    "values": [
+      "code"
+    ]
+  },
+  {
+    "schema": "auth",
+    "name": "one_time_token_type",
+    "values": [
+      "confirmation_token",
+      "reauthentication_token",
+      "recovery_token",
+      "email_change_token_new",
+      "email_change_token_current",
+      "phone_change_token"
+    ]
+  },
+  {
+    "schema": "public",
+    "name": "collection_state",
+    "values": [
+      "draft",
+      "collecting",
+      "moderating",
+      "scheduled",
+      "revealed",
+      "cancelled"
+    ]
+  },
+  {
+    "schema": "public",
+    "name": "date_precision",
+    "values": [
+      "day",
+      "month",
+      "year",
+      "unknown"
+    ]
+  },
+  {
+    "schema": "public",
+    "name": "item_type",
+    "values": [
+      "appreciation",
+      "note",
+      "photo",
+      "saved_message",
+      "audio",
+      "video",
+      "milestone"
+    ]
+  },
+  {
+    "schema": "public",
+    "name": "item_visibility",
+    "values": [
+      "normal",
+      "archived",
+      "hidden"
+    ]
+  },
+  {
+    "schema": "public",
+    "name": "media_state",
+    "values": [
+      "pending",
+      "uploaded",
+      "missing",
+      "quarantined"
+    ]
+  },
+  {
+    "schema": "public",
+    "name": "moderation_state",
+    "values": [
+      "pending",
+      "approved",
+      "rejected",
+      "auto_held"
+    ]
+  },
+  {
+    "schema": "public",
+    "name": "provenance",
+    "values": [
+      "collected",
+      "direct",
+      "imported",
+      "self"
+    ]
+  },
+  {
+    "schema": "public",
+    "name": "relationship_kind",
+    "values": [
+      "contributor",
+      "trusted"
+    ]
+  },
+  {
+    "schema": "public",
+    "name": "relationship_state",
+    "values": [
+      "active",
+      "archived",
+      "deceased",
+      "blocked"
+    ]
+  },
+  {
+    "schema": "public",
+    "name": "surfacing_channel",
+    "values": [
+      "widget",
+      "notification",
+      "in_app"
+    ]
+  },
+  {
+    "schema": "public",
+    "name": "tombstone_reason",
+    "values": [
+      "blocked_contributor",
+      "moderation_rejected",
+      "owner_deleted",
+      "author_revoked",
+      "legal_erasure"
+    ]
+  }
+]

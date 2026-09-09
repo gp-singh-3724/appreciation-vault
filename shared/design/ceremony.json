@@ -1,0 +1,44 @@
+{
+  "$authored": "Ceremony intensity is a token, not a hardcoded flow (DESIGN.md §7.1). Birthday is full and covers all of v1; parameterising now is nearly free, retrofitting it means rebuilding the most complex animation in the product.",
+  "default": "full",
+  "intensities": {
+    "full": {
+      "heldPauseMs": 1200,
+      "perCardPauseMs": 260,
+      "entrySpring": "ceremonyRise",
+      "settleSpring": "ceremonySettle",
+      "haptic": "softImpactOnSettle",
+      "soundOptIn": true,
+      "stackVisible": true,
+      "$use": "birthday"
+    },
+    "gentle": {
+      "heldPauseMs": 700,
+      "perCardPauseMs": 160,
+      "entrySpring": "cardAdvance",
+      "settleSpring": "cardSettle",
+      "haptic": "softImpactOnSettle",
+      "soundOptIn": false,
+      "stackVisible": true,
+      "$use": "Stage 2 — someone going through a hard time. Celebratory choreography lands badly there."
+    },
+    "none": {
+      "heldPauseMs": 0,
+      "perCardPauseMs": 0,
+      "entrySpring": "cardAdvance",
+      "settleSpring": "cardSettle",
+      "haptic": "none",
+      "soundOptIn": false,
+      "stackVisible": true,
+      "$use": "re-reading a vault you have already opened. The ceremony happens once."
+    }
+  },
+  "occasions": {
+    "birthday": "full",
+    "hardTime": "gentle",
+    "anytime": "gentle",
+    "revisit": "none"
+  },
+  "$progress": "stackVisible is true at every intensity: progress is a physical stack you can see, never a bar and never a count (DESIGN.md §7, §13).",
+  "$sound": "soundOptIn is the ceiling, not the setting. Sound is off by default at every intensity — a reveal may be opened on a train."
+}

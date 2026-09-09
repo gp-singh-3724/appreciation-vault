@@ -1,0 +1,23 @@
+{
+  "$authored": "Which foreground/background pairs must pass, per mode. DESIGN.md §5.2: a warm low-contrast palette drifts below the threshold silently, so it is computed at generation time and the build fails below the minimum.",
+  "$gate": "Every pair is checked in BOTH modes against the sibling of the same name. Referencing a role that does not exist in colour.json is also a failure.",
+  "minimumRatio": 4.5,
+  "standard": "WCAG 2.1 AA, normal-size text",
+  "pairs": [
+    { "fg": "ink",            "bg": "ground",        "$use": "message body on the room" },
+    { "fg": "ink",            "bg": "surface",       "$use": "message body on the card" },
+    { "fg": "ink",            "bg": "surfaceSunken", "$use": "typed text in the contributor's input" },
+    { "fg": "inkMuted",       "bg": "ground",        "$use": "the sealed-state line" },
+    { "fg": "inkMuted",       "bg": "surface",       "$use": "attribution under a message" },
+    { "fg": "inkMuted",       "bg": "surfaceSunken", "$use": "row label" },
+    { "fg": "inkDim",         "bg": "ground",        "$use": "eyebrow: name and date" },
+    { "fg": "inkDim",         "bg": "surface",       "$use": "the date under an attribution" },
+    { "fg": "inkDim",         "bg": "surfaceSunken", "$use": "row subtitle and field hints" },
+    { "fg": "accent",         "bg": "ground",        "$use": "the Open control's label" },
+    { "fg": "accent",         "bg": "surface",       "$use": "a link inside a card" },
+    { "fg": "accent",         "bg": "surfaceSunken", "$use": "a link inside a row" },
+    { "fg": "accentEmphasis", "bg": "ground",        "$use": "the Open control, pressed" },
+    { "fg": "accentEmphasis", "bg": "surface",       "$use": "a link inside a card, pressed" },
+    { "fg": "onAccent",       "bg": "accent",        "$use": "the Send control — text on an accent fill" }
+  ]
+}

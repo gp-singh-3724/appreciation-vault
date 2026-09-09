@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The debug manifest overlay. It exists for exactly one attribute.
+
+  `networkSecurityConfig` is set HERE and not in src/main so that the release APK has no
+  cleartext exception of any kind — not a narrowed one, not a disabled one, none. A permission
+  that only exists in debug cannot be shipped by forgetting to remove it.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application
+        android:networkSecurityConfig="@xml/network_security_config"
+        tools:targetApi="24" />
+</manifest>

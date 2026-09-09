@@ -1,0 +1,250 @@
+import kotlin.Boolean;
+
+-- =============================================================================================
+-- item — the atom (FEATURES.md §2, P1)
+--
+-- Denormalised on purpose. author_display_name, author_relationship_state,
+-- author_surfaceable_default, media_count and cover_media_id are all copies of columns that live
+-- elsewhere, refreshed by denormaliseAuthors / refreshMediaCounts after a sync page lands. The
+-- reader and the widget then render a message from one indexed row read.
+--
+-- THE BODY IS TWO COLUMNS, NOT ONE.
+-- PROMPTS.md §2 fixes the scaffold at two fields, fact first, significance second. Collapsing
+-- them into one body_text loses the distinction for the one-at-a-time reader and for the printed
+-- book, and it is unrecoverable once written (FEATURES.md §3.1). Two columns, all the way down.
+--
+-- THREE STATE COLUMNS, THREE ACTORS.
+--   visibility        the OWNER decides
+--   moderation_state  the ORGANIZER decides
+--   revealed_at       the CLOCK decides
+-- One merged column means the reveal job writes the column the owner writes, so a stale offline
+-- device can un-hide a blocked ex's message or fire a reveal early (FEATURES.md §3.1).
+--
+-- THERE IS NO 'deleted' STATE HERE.
+-- Archive and hide are live rows: still readable, still exportable, still printable
+-- (TECH.md §5.2). Real removal is a tombstone, and it deletes the row.
+-- =============================================================================================
+CREATE TABLE item (
+    id                             TEXT    NOT NULL PRIMARY KEY,
+    vault_id                       TEXT    NOT NULL,
+    type                           TEXT    NOT NULL,
+
+    author_person_id               TEXT,
+    -- Stored, never derived from author_person_id = owner. An imported screenshot is authored by
+    -- someone else but added by the owner. The single most important flag in the schema.
+    authored_by_owner              INTEGER AS Boolean NOT NULL,
+    provenance                     TEXT    NOT NULL,
+
+    body_what_happened             TEXT,
+    body_why_it_mattered           TEXT,
+    body_lang                      TEXT    NOT NULL DEFAULT 'en',
+
+    -- An item need NOT belong to a collection.
+    collection_id                  TEXT,
+
+    -- NOT NULL. Sentinels ('self.photo', 'import.screenshot', …) cover owner-added material;
+    -- nullable here makes the Stage 2 themes GROUP BY silently drop every self-authored item.
+    prompt_id                      TEXT    NOT NULL,
+    prompt_version                 INTEGER NOT NULL DEFAULT 1,
+
+    created_at                     INTEGER NOT NULL,
+    -- When the remembered thing happened, as an ISO civil date. Different from created_at, and
+    -- text rather than an instant because a remembered day has no time and no zone.
+    event_date                     TEXT,
+    event_date_precision           TEXT    NOT NULL DEFAULT 'unknown',
+
+    visibility                     TEXT    NOT NULL DEFAULT 'normal',
+    moderation_state               TEXT    NOT NULL DEFAULT 'pending',
+    revealed_at                    INTEGER,
+
+    consent_surfaceable_unprompted INTEGER AS Boolean NOT NULL DEFAULT 1,
+    consent_printable              INTEGER AS Boolean NOT NULL DEFAULT 1,
+    consent_author_revocable       INTEGER AS Boolean NOT NULL DEFAULT 0,
+    consent_receipt_hash           TEXT,
+
+    -- ── denormalised from person / relationship, for the 3am read path ──
+    author_display_name            TEXT,
+    author_relationship_state      TEXT,
+    author_surfaceable_default     INTEGER AS Boolean NOT NULL DEFAULT 1,
+
+    -- ── denormalised from item_media ──
+    media_count                    INTEGER NOT NULL DEFAULT 0,
+    cover_media_id                 TEXT,
+
+    -- ── device-local. Never written by a sync upsert; see the ON CONFLICT list below. ──
+    last_surfaced_at               INTEGER,
+
+    -- The commit-ordered stamp from vault.change_clock (TECH.md §5.1), not now().
+    updated_at                     INTEGER NOT NULL
+);
+
+-- The reader's index: newest approved, revealed, normal item first.
+CREATE INDEX item_reader ON item (vault_id, visibility, moderation_state, revealed_at, created_at);
+
+-- The per-person view, and the "remove everything this person wrote" path.
+CREATE INDEX item_by_author ON item (vault_id, author_person_id, created_at);
+
+-- Rotation lookups for the surfacing engine.
+CREATE INDEX item_surfacing ON item (vault_id, visibility, moderation_state, last_surfaced_at);
+
+CREATE INDEX item_by_collection ON item (collection_id);
+
+-- Anniversary-aware surfacing at Stage 2 reads this.
+CREATE INDEX item_by_event_date ON item (vault_id, event_date);
+
+-- ---------------------------------------------------------------------------------------------
+-- Writes
+-- ---------------------------------------------------------------------------------------------
+
+-- Called for every item in a pull page, unconditionally — hidden and archived included.
+--
+-- NOT `INSERT OR REPLACE`. Replace would null out last_surfaced_at, and the same three messages
+-- would then cycle forever after every sync. The DO UPDATE list is exactly the server-owned
+-- columns; every device-local and denormalised column is deliberately absent from it.
+upsertItemFromServer:
+INSERT INTO item (
+    id, vault_id, type, author_person_id, authored_by_owner, provenance,
+    body_what_happened, body_why_it_mattered, body_lang, collection_id,
+    prompt_id, prompt_version, created_at, event_date, event_date_precision,
+    visibility, moderation_state, revealed_at,
+    consent_surfaceable_unprompted, consent_printable, consent_author_revocable,
+    consent_receipt_hash, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+    type                           = excluded.type,
+    author_person_id               = excluded.author_person_id,
+    authored_by_owner              = excluded.authored_by_owner,
+    provenance                     = excluded.provenance,
+    body_what_happened             = excluded.body_what_happened,
+    body_why_it_mattered           = excluded.body_why_it_mattered,
+    body_lang                      = excluded.body_lang,
+    collection_id                  = excluded.collection_id,
+    prompt_id                      = excluded.prompt_id,
+    prompt_version                 = excluded.prompt_version,
+    created_at                     = excluded.created_at,
+    event_date                     = excluded.event_date,
+    event_date_precision           = excluded.event_date_precision,
+    visibility                     = excluded.visibility,
+    moderation_state               = excluded.moderation_state,
+    revealed_at                    = excluded.revealed_at,
+    consent_surfaceable_unprompted = excluded.consent_surfaceable_unprompted,
+    consent_printable              = excluded.consent_printable,
+    consent_author_revocable       = excluded.consent_author_revocable,
+    consent_receipt_hash           = excluded.consent_receipt_hash,
+    updated_at                     = excluded.updated_at;
+
+-- The owner's local intent, applied immediately so the UI does not wait for the round trip. The
+-- matching push is a FIELD DELTA on ITEM_VISIBILITY, never a whole row — a whole-row push from a
+-- device that has been offline a week reverts a hide made elsewhere (TECH.md §5.2 rule 2).
+setVisibility:
+UPDATE item SET visibility = ? WHERE id = ?;
+
+setConsentSurfaceable:
+UPDATE item SET consent_surfaceable_unprompted = ? WHERE id = ?;
+
+-- Rotation. Device-local; never pushed, never pulled.
+markSurfaced:
+UPDATE item SET last_surfaced_at = ? WHERE id = ?;
+
+-- Real removal only. Called from applyTombstone, never from archive or hide.
+deleteItem:
+DELETE FROM item WHERE id = ?;
+
+-- After a page lands, copy the author's current name and standing onto their items. One
+-- statement, so it costs a single scan per sync rather than a join per read.
+denormaliseAuthors:
+UPDATE item SET
+    author_display_name        = (SELECT display_name FROM person p WHERE p.id = item.author_person_id),
+    author_relationship_state  = (SELECT r.state FROM relationship r
+                                   WHERE r.vault_id = item.vault_id AND r.person_id = item.author_person_id),
+    author_surfaceable_default = COALESCE(
+        (SELECT r.surfaceable_unprompted_default FROM relationship r
+          WHERE r.vault_id = item.vault_id AND r.person_id = item.author_person_id), 1)
+WHERE vault_id = ?;
+
+refreshMediaCounts:
+UPDATE item SET
+    media_count    = (SELECT COUNT(*) FROM item_media m WHERE m.item_id = item.id),
+    cover_media_id = (SELECT m.media_id FROM item_media m WHERE m.item_id = item.id
+                       ORDER BY m.ordinal LIMIT 1)
+WHERE vault_id = ?;
+
+clearItems:
+DELETE FROM item WHERE vault_id = ?;
+
+-- ---------------------------------------------------------------------------------------------
+-- Reads
+--
+-- THIS IS THE ONLY PLACE FILTERING HAPPENS. The pull stream never filters on a mutable
+-- predicate, because hiding an item would then drop it out of the delta and a device that never
+-- saw the change would never learn (TECH.md §5.2 rule 1). The stream carries everything; these
+-- queries decide what the owner sees.
+-- ---------------------------------------------------------------------------------------------
+
+-- The timeline. Owner says normal, organizer says approved, clock says revealed.
+-- Not a feed: the UI shows one item at a time (DESIGN.md §13).
+selectReadable:
+SELECT * FROM item
+WHERE vault_id = ?
+  AND visibility = 'normal'
+  AND moderation_state = 'approved'
+  AND revealed_at IS NOT NULL AND revealed_at <= ?
+ORDER BY created_at DESC, id DESC;
+
+selectReadableItem:
+SELECT * FROM item
+WHERE id = ?
+  AND visibility = 'normal'
+  AND moderation_state = 'approved'
+  AND revealed_at IS NOT NULL AND revealed_at <= ?;
+
+-- The per-person view.
+selectByAuthor:
+SELECT * FROM item
+WHERE vault_id = ?
+  AND author_person_id = ?
+  AND visibility = 'normal'
+  AND moderation_state = 'approved'
+  AND revealed_at IS NOT NULL AND revealed_at <= ?
+ORDER BY created_at DESC, id DESC;
+
+-- The archive drawer. Still readable, on purpose: archived is out of rotation, not destroyed.
+selectArchived:
+SELECT * FROM item
+WHERE vault_id = ? AND visibility = 'archived'
+ORDER BY created_at DESC, id DESC;
+
+-- Export includes archived AND hidden. "This will be here when you need it" is the product
+-- promise (TECH.md C3); an export that quietly omitted what the owner hid would break it.
+-- Rejected and unrevealed items stay out — those were never the owner's to have.
+selectForExport:
+SELECT * FROM item
+WHERE vault_id = ?
+  AND moderation_state = 'approved'
+  AND revealed_at IS NOT NULL AND revealed_at <= ?
+ORDER BY created_at ASC, id ASC;
+
+selectPrintable:
+SELECT * FROM item
+WHERE vault_id = ?
+  AND consent_printable = 1
+  AND visibility != 'hidden'
+  AND moderation_state = 'approved'
+  AND revealed_at IS NOT NULL AND revealed_at <= ?
+ORDER BY created_at ASC, id ASC;
+
+-- The projection the surfacing engine consumes. No body columns: the engine ranks on
+-- (authored_by_owner, type) and must not be able to see message content at all.
+selectSurfacingCandidates:
+SELECT id, type, authored_by_owner, author_person_id,
+       visibility, moderation_state, revealed_at,
+       consent_surfaceable_unprompted,
+       author_relationship_state, author_surfaceable_default,
+       event_date, last_surfaced_at
+FROM item
+WHERE vault_id = ?
+  AND visibility = 'normal'
+  AND moderation_state = 'approved'
+  AND revealed_at IS NOT NULL AND revealed_at <= ?
+  AND consent_surfaceable_unprompted = 1
+  AND (author_relationship_state IS NULL OR author_relationship_state != 'blocked');

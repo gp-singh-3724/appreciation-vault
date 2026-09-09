@@ -1,0 +1,62 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "appreciation-vault-jobs",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-08",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // No *.workers.dev hostname. The only public surface is /health, and that is
+  // reached through the project domain (TECH.md §7.2) once one exists.
+  "workers_dev": false,
+
+  // Wrangler's own usage telemetry, off. Nothing here is sensitive, but a
+  // product built on "we don't read your messages" should not leak its build
+  // metadata by default either.
+  "send_metrics": false,
+
+  "observability": {
+    "enabled": true,
+    // Volume is trivial (~1500 invocations/day) so never sample: the whole point
+    // of the heartbeat is that a *missing* log is the signal (TECH.md §7.1).
+    "head_sampling_rate": 1
+  },
+
+  // Three triggers, deliberately. `wrangler dev` fires NONE of them — see README.
+  //
+  //   * * * * *    drain the scheduled_jobs queue (TECH.md §5: polled every minute)
+  //   */5 * * * *  heartbeat, NOT queue-driven. A queue-driven heartbeat cannot
+  //                detect a broken queue, which is the failure it exists to catch.
+  //   8 3 * * *    nightly: tz_recompute (TECH.md §7.1 rule 2) then keepalive (§7.0)
+  "triggers": {
+    "crons": ["* * * * *", "*/5 * * * *", "8 3 * * *"]
+  },
+
+  "vars": {
+    // Local Supabase. Overridden per-environment below.
+    "SUPABASE_URL": "http://127.0.0.1:54321",
+    "WORKER_ID": "local",
+    "JOB_BATCH_SIZE": "20",
+    "JOB_MAX_BATCHES": "5",
+    "HEARTBEAT_STALE_SECONDS": "900",
+    "LOG_LEVEL": "debug"
+  },
+
+  "env": {
+    "production": {
+      "name": "appreciation-vault-jobs",
+      "triggers": {
+        "crons": ["* * * * *", "*/5 * * * *", "8 3 * * *"]
+      },
+      "vars": {
+        // Placeholder until the Supabase project is created. Project ref goes here;
+        // the region is Mumbai / ap-south-1 (TECH.md §3.1).
+        "SUPABASE_URL": "https://REPLACE_ME.supabase.co",
+        "WORKER_ID": "cf-prod",
+        "JOB_BATCH_SIZE": "20",
+        "JOB_MAX_BATCHES": "5",
+        "HEARTBEAT_STALE_SECONDS": "900",
+        "LOG_LEVEL": "info"
+      }
+    }
+  }
+}

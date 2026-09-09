@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Only the strings the FRAMEWORK reads live here — the launcher label and the accessibility
+  labels the manifest needs. Everything a person reads inside the app is Compose text owned by
+  the screen that shows it.
+
+  TECH.md §3.1: i18n from day one. values-hi/ is the Hindi counterpart; the prompt anchors are
+  the most carefully-worded text in the product and get real translation, never machine
+  translation.
+-->
+<resources>
+    <!-- Deliberately not a brand name: TECH.md §7.2, the name is not settled and nothing
+         baked into a build may depend on it. -->
+    <string name="app_name">Vault</string>
+</resources>

@@ -1,0 +1,4 @@
+# TECH.md §6 — contributor and vault links carry an opaque secret in the path.
+# Nothing on this host is to be crawled while the only surfaces are /c and /v.
+User-agent: *
+Disallow: /

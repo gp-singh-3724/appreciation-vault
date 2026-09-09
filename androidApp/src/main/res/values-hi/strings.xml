@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- "Vault" — the launcher label. Reviewed by a Hindi speaker before the pilot; this is a
+         placeholder translation and is marked as one rather than shipped silently. -->
+    <string name="app_name">वॉल्ट</string>
+</resources>

@@ -1,0 +1,74 @@
+import kotlin.Boolean;
+
+-- =============================================================================================
+-- collection — an organizer-led gathering of messages for one occasion.
+--
+-- THE REVEAL IS STORED AS INTENT.
+-- reveal_local_date / reveal_local_time / reveal_timezone are the truth; reveal_at is a derived
+-- cache the server recomputes nightly. An instant frozen months ago fires an hour off when a
+-- government changes DST rules, and near midnight that is the wrong DAY (TECH.md §7.1 rule 2).
+-- The client reads reveal_at for display only, and never computes one.
+-- =============================================================================================
+CREATE TABLE collection (
+    id                   TEXT NOT NULL PRIMARY KEY,
+    organizer_person_id  TEXT NOT NULL,
+    recipient_person_id  TEXT NOT NULL,
+    recipient_vault_id   TEXT NOT NULL,
+
+    occasion             TEXT NOT NULL,
+    deadline_at          INTEGER,
+
+    -- the intent
+    reveal_local_date    TEXT NOT NULL,
+    reveal_local_time    TEXT NOT NULL,
+    reveal_timezone      TEXT NOT NULL,
+    -- derived, recomputed nightly, never authoritative
+    reveal_at            INTEGER,
+
+    state                TEXT NOT NULL DEFAULT 'draft',
+
+    -- Payment gates SCHEDULING, not firing (STRATEGY.md §3). Once scheduled the reveal fires
+    -- unconditionally: a refund is recoverable, a missed birthday is not.
+    paid                 INTEGER AS Boolean NOT NULL DEFAULT 0,
+    currency             TEXT,
+    payment_provider     TEXT,
+    payment_ref          TEXT,
+
+    updated_at           INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX collection_by_vault ON collection (recipient_vault_id, reveal_at);
+
+upsertCollection:
+INSERT INTO collection (
+    id, organizer_person_id, recipient_person_id, recipient_vault_id, occasion, deadline_at,
+    reveal_local_date, reveal_local_time, reveal_timezone, reveal_at, state,
+    paid, currency, payment_provider, payment_ref, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+    organizer_person_id = excluded.organizer_person_id,
+    recipient_person_id = excluded.recipient_person_id,
+    recipient_vault_id  = excluded.recipient_vault_id,
+    occasion            = excluded.occasion,
+    deadline_at         = excluded.deadline_at,
+    reveal_local_date   = excluded.reveal_local_date,
+    reveal_local_time   = excluded.reveal_local_time,
+    reveal_timezone     = excluded.reveal_timezone,
+    reveal_at           = excluded.reveal_at,
+    state               = excluded.state,
+    paid                = excluded.paid,
+    currency            = excluded.currency,
+    payment_provider    = excluded.payment_provider,
+    payment_ref         = excluded.payment_ref,
+    updated_at          = excluded.updated_at;
+
+selectCollection:
+SELECT * FROM collection WHERE id = ?;
+
+selectRevealedCollections:
+SELECT * FROM collection
+WHERE recipient_vault_id = ? AND state = 'revealed'
+ORDER BY reveal_at DESC;
+
+clearCollections:
+DELETE FROM collection WHERE recipient_vault_id = ?;

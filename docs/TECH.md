@@ -144,9 +144,51 @@ Android (Kotlin/Compose + shared KMP)
 **Scheduler:** a `scheduled_jobs` table polled every minute. Boring, debuggable, no new infra —
 and the alternative (a hosted queue) buys nothing at this volume.
 
-**Sync:** cursor-based delta on `(updated_at, id)`. Tombstones so archive and hide propagate —
-a hidden item that reappears on another device is a serious failure, not a bug. Metadata syncs
-first; blobs prefetch in the background.
+**Sync:** cursor-based delta on `(updated_at, id)`. Metadata syncs first; blobs prefetch in the
+background.
+
+### 5.1 The cursor stamp must be commit-ordered
+
+**`updated_at = now()` is a correctness bug, not a style choice.** `now()` is transaction-*start*
+time, and transactions commit out of order. Transaction A stamps `10:00:00.100` and commits at
+`.400`; B stamps `.200` and commits at `.300`. A client pulling at `.350` receives B, advances
+its cursor past A, and **never sees A again.**
+
+That is a message lost permanently — the worst failure this product has, and it is silent.
+
+**Fix:** allocate the stamp under the vault row lock, which is held until commit:
+
+```sql
+update vault set change_clock = greatest(clock_timestamp(),
+                                         change_clock + interval '1 microsecond')
+ where id = p_vault_id returning change_clock;
+```
+
+`updated_at` is then both a real timestamp and strictly commit-ordered per vault. Writes to one
+vault serialise, which costs nothing here — a collection is 5–40 people over two weeks, and the
+owner is the sole writer of their own content.
+
+### 5.2 Archive and hide are NOT tombstones
+
+Archive and hide are **state changes on a live row.** An archived item still exists, is still
+readable, still exportable, still printable. Tombstoning it makes every client *delete* a message
+the owner only wanted out of rotation — destroying exactly what the product promises to keep.
+
+The real failure — a hidden item reappearing on another device — has three causes, and tombstones
+fix none of them:
+
+1. **A filtered pull stream.** If the server pulls `WHERE visibility = 'normal'`, hiding an item
+   makes it drop *out* of the delta, so a device that never saw the change never learns.
+   → **The sync stream must never filter on any mutable predicate.** Tombstones, hidden and
+   archived rows all flow. Filtering happens only in the client's read queries.
+2. **Whole-row last-writer-wins on push.** A device offline for a week pushes the whole row with
+   `visibility='normal'` and reverts the hide server-side.
+   → **Push field-deltas, never whole rows.** Field-level merge is the structural defence.
+3. **Cursor skew** — §5.1.
+
+Tombstones remain necessary for *real* removal: a blocked contributor's items, a rejected
+message, an owner's own deletion, legal erasure. A tombstone carries no content — only
+`(id, vault_id, deleted_at, updated_at, reason)`.
 
 ---
 
@@ -159,6 +201,11 @@ first; blobs prefetch in the background.
 - **Postgres RLS** for tenant isolation, enforced at the database, not in application code.
 - **Signed short-TTL media URLs.** No public buckets, ever.
 - **Rate limiting on open collection links** — "write anything to this person" is an abuse vector.
+- **Contributor links carry an opaque secret, not a JWT.** Only its hash is stored; it is
+  exchanged server-side for a short-lived scoped token. A JWT is bound to a signing secret that
+  must be rotatable after any incident — and rotating it would dead-link every collection in
+  every WhatsApp thread at once, breaking §7.2's promise that old links resolve forever. Opaque
+  tokens also give per-link revocation and a rate-limiting hook.
 - **No message content in logs. Ever.** Scrub at the logger, from the first commit. Impossible to
   retrofit, because by then the leaks are already written to disk.
 - **Notification content stays off the lock screen** unless explicitly opted in. A widget showing
@@ -176,6 +223,46 @@ Four requirements that look like they conflict actually reinforce each other:
 Similarly, Stage 2 **themes need no content analysis at all**: every item stores `prompt_id`, so
 *"times they showed up"* is a `GROUP BY` over the anchor the writer chose. That field keeps
 paying for itself.
+
+### 6.2 Where that convergence does NOT hold
+
+The claim above is right about the Android app and incomplete everywhere else. Three corrections:
+
+- **The web vault has no local corpus.** It is the v1 mitigation for iPhone recipients (§4), and
+  it has no local database, so "search runs locally" simply does not apply to it.
+  **Decision for v1: no search on the web vault.** The alternative — decrypting the whole vault
+  into the browser tab — is practical at this size but changes what the privacy policy must say.
+- **Three server-side flows still need an audited decrypt**: organizer moderation, export, and
+  abuse-report review. All three are required, so this is a cost to accept, not avoid. Ordering
+  is unaffected — every sort in the product is over plaintext timestamp columns.
+- **Do not add deterministic encryption or blind indexes** to recover server-side search. Both
+  leak equality and frequency, and against short emotionally-templated messages — "thank you",
+  a recipient's name — frequency analysis works well.
+
+### 6.3 The on-device copy is the one that gets stolen
+
+§6.1 says approvingly that the whole vault is decrypted on-device, and then never protects it.
+
+Server-side envelope encryption defends a stolen database snapshot. It does **nothing** for the
+plaintext SQLite file that is the read source of truth — on a phone that gets lost, rooted,
+backed up over ADB, or handed over at a border. That is the copy an attacker actually reaches.
+
+**SQLDelight runs on SQLCipher, with the key in the Android Keystore** (StrongBox where
+available; `setUserAuthenticationRequired` off, so the widget can still read), and the widget
+process sits inside the same trust boundary. Without this, "encrypted at rest" is true of the
+copy nobody attacks and false of the one they do.
+
+**This also silently fixes a second, unrelated problem.** The local schema uses `INSERT … ON
+CONFLICT … DO UPDATE` in fourteen places across the sync apply path. UPSERT requires SQLite
+3.24, and Android's *platform* SQLite is 3.18 at API 26, 3.22 at API 28, and only reaches 3.28
+at API 29 — so on `minSdk 26` the entire sync write path would throw a syntax error at runtime
+on Android 8.0, 8.1 and 9. Nothing on a developer machine catches it; it is device-only.
+
+SQLCipher compiles its own SQLite into the app, so the platform version stops mattering. The
+same bundled build removes the mirror-image trap on iOS, whose OS SQLite also lags.
+
+**So SQLCipher is load-bearing twice over, and dropping it is not a security-only decision** —
+it would also force `minSdk` to 29 or a rewrite of all fourteen upserts.
 
 ---
 
@@ -247,6 +334,26 @@ first impression — for the organizer who paid, the contributors who wrote, and
 Monitor it specifically, alert on it separately from everything else, and make it idempotent and
 replayable. It deserves more test coverage than any other part of the system.
 
+Four rules that follow, none of which are optional:
+
+1. **Every job is a state transition guarded by a `WHERE` clause, not an action.** If the
+   transition already happened, the job succeeds having done nothing. Idempotency comes from the
+   guard, not from the worker being careful.
+2. **Reveal intent is stored as `(local_date, local_time, timezone)`,** with the instant derived
+   and recomputed nightly. Governments change DST rules with weeks of notice; an instant frozen
+   months earlier then fires an hour off, and near midnight that is the wrong *day*.
+3. **A late reveal must never fire silently.** `not_after` = the end of the recipient's local
+   day. Arriving at 23:50 local is late but still a birthday; 00:10 the next day is the wrong
+   day, and firing it is worse than holding it. Past `not_after` → `needs_attention` and page a
+   human.
+4. **Incomplete moderation must never block a reveal.** An organizer who stops three messages
+   short the night before is the likeliest real-world failure. Reveal what is approved, notify
+   the organizer about the remainder, and let the birthday happen.
+
+**The heartbeat matters more than the error rate.** A dead worker produces a perfectly clean
+error rate. Schedule a job every five minutes that must succeed — it is the only thing that
+distinguishes "nothing went wrong" from "nothing ran."
+
 ---
 
 ## 7.2 Domains
@@ -275,6 +382,19 @@ domains as permanent liabilities, not as branding.
 **Plan:** buy one neutral domain now and use it for all four jobs through the pilot. When the
 name is settled, buy the brand domain, move contributor links, and keep the first alive
 permanently for redirects and the policy URL.
+
+### 7.3 The package name is a deliberate placeholder
+
+Everything is currently built under **`com.example.vault.*`**, which is not a mistake and not a
+name anyone forgot to change.
+
+`applicationId` is **irreversible after the first Play upload** and should derive from the
+neutral domain in §7.2, which is not yet bought. Rather than pick something plausible that could
+quietly become permanent, the code uses a prefix that **Play rejects outright** — so it cannot
+ship by accident. A placeholder that fails loudly beats one that fails silently.
+
+**Renaming is a single find-and-replace across the repo plus the `namespace` and
+`applicationId` fields.** It is a gate before the first upload, not a refactor.
 
 **Practical:** `.com`, or `.in` / `.app` as fallbacks. Avoid `.xyz`, `.link`, `.click` — worse
 spam-filter reputation and more flagging in messaging apps, which is precisely the wrong tradeoff

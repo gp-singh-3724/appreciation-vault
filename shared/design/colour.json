@@ -1,0 +1,59 @@
+{
+  "$authored": "Hand-edited. Dark is authored first and light is authored separately (DESIGN.md §5.1) — inverting a warm palette gives cold dark, which is the exact opposite of the intent. The generator contains no colour maths, so every value below is the value that ships.",
+  "$parity": "light{} and dark{} are SIBLINGS with identical key sets. A key in one and not the other fails the build (DESIGN.md §12 gate 1). There is no inheritance and no fallback mode.",
+  "$source": "Seeded from the design canvas artboards in design/*.dc.html. Where the canvas value failed WCAG AA (DESIGN.md §5.2 — 'it fails them silently'), the authored value here is the corrected one and the canvas is the stale artefact.",
+
+  "$roles": {
+    "ground":           { "text": false, "note": "The room. Warm charcoal in dark, paper off-white in light. Never pure black, never pure white." },
+    "surface":          { "text": false, "note": "The card. A half-step from the ground — separated by edge and shadow, not by contrast." },
+    "surfaceSunken":    { "text": false, "note": "Row and input fill. Sits under the card, not above it." },
+    "edge":             { "text": false, "note": "The card's defined edge. Does most of the object-ness in the widget, where shadows do not render." },
+    "edgeSubtle":       { "text": false, "note": "Row and input border." },
+    "ink":              { "text": true,  "note": "Message body. A soft near-black with warmth in it." },
+    "inkMuted":         { "text": true,  "note": "Attribution, secondary prose." },
+    "inkDim":           { "text": true,  "note": "Dates, eyebrows, captions. The lowest-contrast text role that is still text — and therefore the one this palette fails at first." },
+    "accent":           { "text": true,  "note": "The one accent. Appears essentially only during the ceremony. Doubles as a fill, so onAccent is checked against it." },
+    "accentEmphasis":   { "text": true,  "note": "Hover / pressed accent. Brighter in dark, deeper in light — authored, not derived." },
+    "accentEdge":       { "text": false, "note": "Border of the accent-outlined Open control." },
+    "onAccent":         { "text": true,  "note": "Text drawn on an accent fill." },
+    "photoPlaceholder": { "text": false, "note": "Warm hold while a contributor's photo loads. Never a grey box, never a spinner (DESIGN.md §10)." },
+    "markIdle":         { "text": false, "note": "Unread mark in the physical stack. A mark, not a counter (DESIGN.md §13)." },
+    "scrim":            { "text": false, "note": "Behind a lifted card. Opacity is applied at the call site, not here." }
+  },
+
+  "dark": {
+    "ground":           "#14110E",
+    "surface":          "#221D17",
+    "surfaceSunken":    "#1D1915",
+    "edge":             "#362E24",
+    "edgeSubtle":       "#2E271F",
+    "ink":              "#F0E8DC",
+    "inkMuted":         "#B0A392",
+    "inkDim":           "#968A7A",
+    "accent":           "#D89B4A",
+    "accentEmphasis":   "#E8B36A",
+    "accentEdge":       "#6E5730",
+    "onAccent":         "#14110E",
+    "photoPlaceholder": "#3D3226",
+    "markIdle":         "#3B3228",
+    "scrim":            "#0E0C0A"
+  },
+
+  "light": {
+    "ground":           "#FBF7F0",
+    "surface":          "#F4EFE6",
+    "surfaceSunken":    "#EFE8DB",
+    "edge":             "#DED4C2",
+    "edgeSubtle":       "#E7DFCE",
+    "ink":              "#211D18",
+    "inkMuted":         "#544A3E",
+    "inkDim":           "#6B6052",
+    "accent":           "#845516",
+    "accentEmphasis":   "#6B4310",
+    "accentEdge":       "#C9AE84",
+    "onAccent":         "#FBF7F0",
+    "photoPlaceholder": "#E2D6C0",
+    "markIdle":         "#DED4C2",
+    "scrim":            "#211D18"
+  }
+}

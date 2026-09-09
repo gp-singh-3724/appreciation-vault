@@ -1,0 +1,29 @@
+# DESIGN.md §12, gate 2: no colour maths in the generator, at all.
+#
+# Dark mode is authored, never derived (DESIGN.md §5.1) — inverting or deriving a warm
+# palette produces cold dark, which is the exact failure this product cannot afford. The
+# absence of these operations IS the mechanism. So the absence is checked, rather than
+# trusted, and it is checked against a list that lives outside the Kotlin sources so that
+# the list itself cannot trip the scan.
+#
+# One identifier per line. Matched case-insensitively on word boundaries against every
+# .kt file under build-logic/src/main/kotlin.
+lighten
+darken
+brighten
+mix
+blend
+tint
+shade
+opacify
+transparentize
+saturate
+desaturate
+adjustHue
+rotateHue
+lerp
+interpolateColor
+withAlpha
+colorMath
+colourMath
+derive

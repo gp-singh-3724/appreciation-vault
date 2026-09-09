@@ -1,0 +1,91 @@
+-- =============================================================================================
+-- outbox — what this device still owes the server.
+--
+-- THE SHAPE OF THIS TABLE IS THE DEFENCE.
+-- There is no column here for a row. An entry names a target, ONE field, and that field's new
+-- value. A device that has been offline for a week therefore cannot push `visibility='normal'`
+-- as part of a whole row and revert a hide made on another device — the failure TECH.md §5.2
+-- rule 2 exists to stop. Whole-row pushes are not a thing this schema can express.
+--
+-- op is one of:
+--   'create'  — an item the owner authored here. Insert-only, idempotent on item id. The only op
+--               that carries a row, and it can never overwrite one.
+--   'change'  — a field delta. target_id + field + value_json.
+--   'remove'  — real removal, which the server turns into a tombstone. NOT how archive or hide
+--               is expressed; those are 'change' on item_visibility.
+--   'event'   — a surfacing event. Ids only.
+--
+-- client_event_id is the primary key and the server-side idempotency key in one, because these
+-- rows are written offline and pushes are replayed (FEATURES.md §3).
+-- =============================================================================================
+CREATE TABLE outbox (
+    client_event_id TEXT    NOT NULL PRIMARY KEY,
+    vault_id        TEXT    NOT NULL,
+    op              TEXT    NOT NULL,
+    target_kind     TEXT    NOT NULL,
+    target_id       TEXT    NOT NULL,
+    -- NULL only for 'create', 'remove' and 'event'. A 'change' always names exactly one field.
+    field           TEXT,
+    value_json      TEXT,
+    observed_at     INTEGER NOT NULL,
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    last_attempt_at INTEGER
+);
+
+CREATE INDEX outbox_drain ON outbox (vault_id, observed_at);
+
+-- Coalescing key. Hide → unhide → hide while offline should push once, not three times, and the
+-- last intent is the only one that was ever true.
+--
+-- It applies to 'change' only, and it does so without a partial index: SQLite treats NULLs as
+-- distinct in a unique index, so the creates, removals and events — which all carry field NULL —
+-- never collide with each other or with anything else. That matters, because each of those is a
+-- distinct fact and collapsing two of them would lose one.
+CREATE UNIQUE INDEX outbox_one_per_field ON outbox (vault_id, target_kind, target_id, field);
+
+-- Supersedes any pending delta for the same field. `observed_at` guards the replace so a delta
+-- that arrives out of order — a queued retry landing after a newer user action — cannot win.
+enqueueChange:
+INSERT INTO outbox (
+    client_event_id, vault_id, op, target_kind, target_id, field, value_json, observed_at
+) VALUES (?, ?, 'change', ?, ?, ?, ?, ?)
+ON CONFLICT(vault_id, target_kind, target_id, field) DO UPDATE SET
+    client_event_id = excluded.client_event_id,
+    value_json      = excluded.value_json,
+    observed_at     = excluded.observed_at,
+    attempts        = 0,
+    last_attempt_at = NULL
+WHERE excluded.observed_at >= outbox.observed_at;
+
+enqueueCreate:
+INSERT OR IGNORE INTO outbox (
+    client_event_id, vault_id, op, target_kind, target_id, field, value_json, observed_at
+) VALUES (?, ?, 'create', 'item', ?, NULL, ?, ?);
+
+enqueueRemove:
+INSERT OR IGNORE INTO outbox (
+    client_event_id, vault_id, op, target_kind, target_id, field, value_json, observed_at
+) VALUES (?, ?, 'remove', 'item', ?, NULL, ?, ?);
+
+enqueueEvent:
+INSERT OR IGNORE INTO outbox (
+    client_event_id, vault_id, op, target_kind, target_id, field, value_json, observed_at
+) VALUES (?, ?, 'event', 'item', ?, NULL, ?, ?);
+
+-- Oldest first, so the server applies the owner's decisions in the order they made them.
+selectOutbox:
+SELECT * FROM outbox WHERE vault_id = ? ORDER BY observed_at ASC, client_event_id ASC LIMIT ?;
+
+-- Called only for ops the server accepted or permanently rejected. A retryable rejection leaves
+-- the row where it is.
+settleOps:
+DELETE FROM outbox WHERE client_event_id IN ?;
+
+recordAttempt:
+UPDATE outbox SET attempts = attempts + 1, last_attempt_at = ? WHERE client_event_id IN ?;
+
+countOutbox:
+SELECT COUNT(*) FROM outbox WHERE vault_id = ?;
+
+clearOutbox:
+DELETE FROM outbox WHERE vault_id = ?;

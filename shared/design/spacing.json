@@ -1,0 +1,36 @@
+{
+  "$authored": "Device-independent pixels. Seeded from design/*.dc.html; the component group is where the artboards were actually measured, the scale is what everything else should reach for.",
+  "scale": {
+    "xxs": 2,
+    "xs": 4,
+    "sm": 6,
+    "base": 8,
+    "md": 14,
+    "lg": 20,
+    "xl": 26,
+    "xxl": 34,
+    "xxxl": 44
+  },
+  "component": {
+    "screenPaddingX": 26,
+    "screenPaddingTop": 40,
+    "screenPaddingBottom": 44,
+    "cardPaddingX": 22,
+    "cardPaddingTop": 22,
+    "cardPaddingBottom": 20,
+    "cardGutterX": 41,
+    "cardWidth": 308,
+    "rowPaddingX": 18,
+    "rowPaddingY": 14,
+    "rowGap": 8,
+    "rowMinHeight": 60,
+    "attributionGapY": 20,
+    "stackOffsetY": 11,
+    "markGap": 5,
+    "markWidth": 3,
+    "controlHeight": 52,
+    "widgetPaddingX": 21,
+    "widgetPaddingY": 20,
+    "$note": "rowMinHeight and controlHeight are MINIMA, not heights. Every card is content-sized from the first commit (DESIGN.md §11)."
+  }
+}

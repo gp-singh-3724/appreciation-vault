@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Per-app language selection (Android 13+). TECH.md §3.1: both markets from day one, and
+  contributors write in Hindi, Punjabi and Tamil.
+
+  pa and ta are NOT listed yet, and that is honest rather than an oversight: DESIGN.md §4.1
+  names Gurmukhi and Tamil faces as a known gap, and offering a language whose script falls
+  through to a system font mid-message is the exact failure that section warns about. They go
+  in here in the same commit as the faces — see androidApp/FONTS.md.
+-->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="hi" />
+</locale-config>

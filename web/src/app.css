@@ -1,0 +1,101 @@
+/*
+ * Global stylesheet. Structure only — NO design values are authored here.
+ *
+ * Order matters: fonts.css first so that tokens.generated.css, which is the
+ * authority (DESIGN.md §12), always wins if the two ever name the same custom
+ * property.
+ */
+@import './lib/styles/fonts.css';
+@import './lib/styles/tokens.generated.css';
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+/*
+ * DESIGN.md §5.1 — dark is the PRIMARY mode, not a variant. `data-theme` is
+ * stamped server-side (see src/lib/theme.ts and hooks.server.ts) so there is no
+ * flash, and `color-scheme` keeps form controls, scrollbars and the UA canvas in
+ * the same mode before the tokens land.
+ */
+:root {
+	color-scheme: dark;
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+}
+
+:root[data-theme='light'] {
+	color-scheme: light;
+}
+
+body {
+	margin: 0;
+	/*
+	 * These four custom properties come from tokens.generated.css. No fallback
+	 * values on purpose: a hardcoded hex here would be a second, unvalidated
+	 * source of truth for a palette whose whole point is that it is authored and
+	 * contrast-gated (DESIGN.md §5.2, §12). Until the generator has run the page
+	 * renders on `color-scheme` defaults.
+	 */
+	background: var(--color-ground);
+	color: var(--color-ink);
+	font-family: var(--av-font-serif);
+	font-size: var(--type-body-size);
+	line-height: var(--type-body-leading);
+	text-rendering: optimizeLegibility;
+	font-synthesis: none;
+}
+
+/*
+ * DESIGN.md §11 — 200% text scaling must not clip. Nothing in this app may
+ * carry a fixed height; everything is content-sized from the first commit,
+ * because retrofitting it means rewriting every layout.
+ */
+main,
+section,
+article {
+	min-height: 0;
+	height: auto;
+}
+
+/* Names, dates, navigation — the sans is used sparingly (DESIGN.md §4). */
+.ui {
+	font-family: var(--av-font-sans);
+}
+
+/*
+ * DESIGN.md §6 — Reduce Motion is honoured globally. The reveal ceremony gets a
+ * designed reduced variant (a cross-fade with held timing); everything else
+ * simply stops moving.
+ */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+}
+
+/* Keyboard focus must stay visible; contributors skew old (DESIGN.md §11). */
+:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: 2px;
+}
+
+.skip-link {
+	position: absolute;
+	left: -9999px;
+	top: 0;
+}
+
+.skip-link:focus {
+	left: 0;
+	padding: 0.5rem 1rem;
+	background: var(--color-card);
+	z-index: 100;
+}

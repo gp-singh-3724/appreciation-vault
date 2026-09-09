@@ -1,0 +1,48 @@
+-- =============================================================================================
+-- tombstone — REAL REMOVAL ONLY.
+--
+-- Look at the columns: id, vault_id, deleted_at, updated_at, reason. There is nowhere here to put
+-- a body, a title, or a preview, and that is the specification, not an omission (TECH.md §5.2).
+--
+-- WHAT THIS TABLE IS NOT FOR.
+-- Archive and hide are state changes on a live row. An archived item still exists, is still
+-- readable, still exportable, still printable. Tombstoning it would make every client DELETE a
+-- message the owner only wanted out of rotation — destroying exactly what the product promises
+-- to keep. Those go to item.visibility.
+--
+-- WHAT IT IS FOR: a blocked contributor's items, a rejected message, the owner's own deletion,
+-- legal erasure.
+--
+-- The row is retained after the item is gone so a page that arrives out of order cannot
+-- resurrect it. The server purges tombstones older than vault.purged_before; a client that has
+-- been offline since before that horizon must full-resync rather than trust its cache.
+-- =============================================================================================
+CREATE TABLE tombstone (
+    id         TEXT    NOT NULL PRIMARY KEY,
+    vault_id   TEXT    NOT NULL,
+    deleted_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    reason     TEXT    NOT NULL
+);
+
+CREATE INDEX tombstone_by_vault ON tombstone (vault_id, updated_at);
+
+-- Recorded and applied together, inside the transaction that applies the page it arrived in.
+recordTombstone:
+INSERT INTO tombstone (id, vault_id, deleted_at, updated_at, reason)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+    deleted_at = excluded.deleted_at,
+    updated_at = excluded.updated_at,
+    reason     = excluded.reason;
+
+isTombstoned:
+SELECT COUNT(*) > 0 FROM tombstone WHERE id = ?;
+
+-- Drops anything this device queued about a row that no longer exists, so the outbox cannot
+-- wedge on ops the server will only ever answer NOT_FOUND to.
+discardOutboxFor:
+DELETE FROM outbox WHERE target_kind = 'item' AND target_id = ?;
+
+clearTombstones:
+DELETE FROM tombstone WHERE vault_id = ?;

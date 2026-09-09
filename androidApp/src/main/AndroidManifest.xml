@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      INTERNET is the only permission the vault needs to start.
+
+      There is no READ_MEDIA_IMAGES / READ_EXTERNAL_STORAGE here on purpose: photos come in
+      through the Photo Picker (ACTION_PICK_IMAGES), which grants access to the single chosen
+      image and needs no permission at all. Asking a grieving user for their whole camera roll
+      to add one photo is exactly the kind of thing DESIGN.md §1.2 says subtracts from the
+      product.
+
+      No POST_NOTIFICATIONS yet either — it is requested in context, at the moment the owner
+      chooses a reveal, not on first launch.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- DESIGN.md §7: soft impact on each card settling. Never used outside the ceremony. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application
+        android:name=".VaultApp"
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:enableOnBackInvokedCallback="true"
+        android:localeConfig="@xml/locales_config"
+        android:theme="@style/Theme.Vault">
+
+        <!--
+          allowBackup="false" and no android:dataExtractionRules: the local vault is a
+          SQLCipher database (TECH.md §6.3) whose key lives in the Android Keystore and does
+          NOT leave the device. A cloud backup of the database file would be an encrypted blob
+          nothing could ever open — worse than useless, because it looks like a backup. The
+          real durability promise (C3) is server-side plus export, not Auto Backup.
+        -->
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|density|uiMode|fontScale|locale|layoutDirection"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Vault">
+
+            <!--
+              fontScale and uiMode are in configChanges because Compose handles both itself.
+              Letting the Activity be recreated would drop the reader's place mid-message when
+              someone changes text size — and DESIGN.md §11 makes 200% text scaling a core
+              case, not an edge one.
+            -->
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -1,0 +1,77 @@
+[versions]
+# Pinned exactly. No "+", no dynamic ranges — a build that changes on its own is
+# a build you cannot debug six months later.
+agp        = "9.3.1"
+kotlin     = "2.4.10"
+sqldelight = "2.1.0"
+ktor       = "3.4.0"
+coroutines = "1.10.2"
+serialization = "1.9.0"
+datetime   = "0.7.1"
+
+# ── the Android vault app (M3) ───────────────────────────────────────────────
+# SQLCipher is LOAD-BEARING TWICE OVER — see the long comment in
+# shared/build.gradle.kts and TECH.md §6.3. It is the encryption requirement for
+# the on-device copy (the one an attacker actually reaches), and it is also the
+# only reason the fourteen `ON CONFLICT ... DO UPDATE` upserts in the sync apply
+# path are legal on minSdk 26: Android's PLATFORM SQLite is 3.18 at API 26 and
+# UPSERT needs 3.24. SQLCipher compiles its own SQLite into the APK, so the
+# platform version stops mattering. Dropping it is not a security-only decision;
+# it forces minSdk 29 or a rewrite of all fourteen statements.
+#
+# `sqlcipher-android` is the modern artifact that implements
+# androidx.sqlite's SupportSQLiteOpenHelper.Factory, which is exactly what
+# SQLDelight's AndroidSqliteDriver accepts. The legacy
+# `android-database-sqlcipher` wraps android.database instead and cannot be
+# handed to the driver.
+sqlcipher      = "4.6.1"
+# SQLDelight 2.1.0's android-driver already resolves androidx.sqlite 2.5.1;
+# stated here so the SupportSQLite* API the SQLCipher factory is handed to is
+# pinned in one place rather than inherited silently.
+androidx-sqlite = "2.5.1"
+androidx-work   = "2.9.1"
+# kotlin-test's `Test` annotation is a typealias supplied by its framework variant; without a
+# test framework on the classpath Gradle cannot pick one and `kotlin.test.Test` does not resolve.
+junit           = "4.13.2"
+
+[libraries]
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
+sqldelight-runtime = { module = "app.cash.sqldelight:runtime", version.ref = "sqldelight" }
+sqldelight-coroutines = { module = "app.cash.sqldelight:coroutines-extensions", version.ref = "sqldelight" }
+sqldelight-android-driver = { module = "app.cash.sqldelight:android-driver", version.ref = "sqldelight" }
+sqldelight-sqlite-driver = { module = "app.cash.sqldelight:sqlite-driver", version.ref = "sqldelight" }
+ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
+ktor-serialization-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
+# The JUnit 4 variant, named explicitly. `kotlin-test` alone resolves to the bare JVM artifact and
+# `kotlin.test.Test` — a typealias the framework variant supplies — then does not resolve. AGP 9
+# owns the Kotlin compilation here, so the Kotlin Gradle Plugin's automatic variant inference is
+# not in play and the choice has to be stated.
+kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
+
+# ── Android vault app (M3) ───────────────────────────────────────────────────
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+sqlcipher-android = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipher" }
+androidx-sqlite = { module = "androidx.sqlite:sqlite", version.ref = "androidx-sqlite" }
+androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "androidx-work" }
+# Unit tests for the data layer run on the JVM, not on a device: the store, the
+# outbox codec, the prefetch ordering and the sync driver are all plain Kotlin
+# over an in-memory SQLite file and a Ktor MockEngine. No Robolectric, no
+# emulator, no new toolchain.
+ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+junit = { module = "junit:junit", version.ref = "junit" }
+
+[bundles]
+ktor-client = ["ktor-client-core", "ktor-client-content-negotiation", "ktor-serialization-json"]
+
+[plugins]
+android-library = { id = "com.android.library", version.ref = "agp" }
+android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+sqldelight = { id = "app.cash.sqldelight", version.ref = "sqldelight" }
