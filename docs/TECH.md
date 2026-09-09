@@ -383,6 +383,19 @@ domains as permanent liabilities, not as branding.
 name is settled, buy the brand domain, move contributor links, and keep the first alive
 permanently for redirects and the policy URL.
 
+### 7.3 The package name is a deliberate placeholder
+
+Everything is currently built under **`com.example.vault.*`**, which is not a mistake and not a
+name anyone forgot to change.
+
+`applicationId` is **irreversible after the first Play upload** and should derive from the
+neutral domain in §7.2, which is not yet bought. Rather than pick something plausible that could
+quietly become permanent, the code uses a prefix that **Play rejects outright** — so it cannot
+ship by accident. A placeholder that fails loudly beats one that fails silently.
+
+**Renaming is a single find-and-replace across the repo plus the `namespace` and
+`applicationId` fields.** It is a gate before the first upload, not a refactor.
+
 **Practical:** `.com`, or `.in` / `.app` as fallbacks. Avoid `.xyz`, `.link`, `.click` — worse
 spam-filter reputation and more flagging in messaging apps, which is precisely the wrong tradeoff
 for the two surfaces that cannot afford it. Buy at **Cloudflare Registrar** (wholesale, no
