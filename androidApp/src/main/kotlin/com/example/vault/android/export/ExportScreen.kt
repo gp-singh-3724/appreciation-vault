@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import android.net.Uri
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.example.vault.R
 import com.example.vault.android.auth.QuietButton
 import com.example.vault.android.ui.support.Gap
 import com.example.vault.android.ui.support.VaultScreen
@@ -33,6 +36,11 @@ import com.example.vault.shared.design.generated.AvType
  * · It never says how many messages there are. `DESIGN.md` §13 has no exception for progress
  *   indicators; "47 of 112" is a score with a progress bar around it. [ExportStage] is rendered
  *   as a stage in words.
+ *
+ * The words themselves are in `res/values/strings.xml` under `export_*`, with Hindi in
+ * `res/values-hi/`. They moved out of a Kotlin `ExportCopy` object because `TECH.md` §3.1 puts
+ * i18n on day one and Hindi cannot ship from string literals; the paragraphs above are why they
+ * say what they say, and they stay here, next to the screen that has to keep obeying them.
  */
 @Immutable
 data class ExportUiState(
@@ -64,28 +72,28 @@ fun ExportScreen(
     // the whole screen.
     VaultScreen(modifier = modifier) {
         VaultText(
-            text = ExportCopy.EYEBROW.uppercase(),
+            text = stringResource(R.string.export_eyebrow).uppercase(),
             token = AvType.eyebrow,
             colour = colours.inkDim.c(),
         )
         Gap(AvSpacing.Scale.lg)
 
         VaultText(
-            text = ExportCopy.HEADLINE,
+            text = stringResource(R.string.export_headline),
             token = AvType.title,
             colour = colours.ink.c(),
         )
         Gap(AvSpacing.Scale.md)
 
         VaultText(
-            text = ExportCopy.BODY,
+            text = stringResource(R.string.export_body),
             token = AvType.prose,
             colour = colours.inkMuted.c(),
         )
         Gap(AvSpacing.Scale.md)
 
         VaultText(
-            text = ExportCopy.WHERE,
+            text = stringResource(R.string.export_where),
             token = AvType.uiSmall,
             colour = colours.inkDim.c(),
         )
@@ -93,14 +101,14 @@ fun ExportScreen(
 
         if (state.hasVault) {
             QuietButton(
-                label = ExportCopy.CHOOSE,
+                label = stringResource(R.string.export_choose),
                 onClick = actions.onChooseDestination,
                 enabled = !state.busy,
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {
             VaultText(
-                text = ExportCopy.NOTHING_YET,
+                text = stringResource(R.string.export_nothing_yet),
                 token = AvType.uiBase,
                 colour = colours.inkDim.c(),
             )
@@ -125,7 +133,7 @@ fun ExportScreen(
             if (result is ExportResult.Written && result.mediaMissing) {
                 Gap(AvSpacing.Scale.sm)
                 VaultText(
-                    text = ExportCopy.MEDIA_MISSING,
+                    text = stringResource(R.string.export_media_missing),
                     token = AvType.uiSmall,
                     colour = colours.inkDim.c(),
                 )
@@ -157,68 +165,37 @@ fun rememberExportLauncher(
         onResult = onResult,
     )
 
-/** Stage, in words. No count, no percentage, no bar. */
+/**
+ * Stage, in words. No count, no percentage, no bar.
+ *
+ * `@Composable` only because the words live in `res/values/strings.xml` now, and
+ * [stringResource] needs a composition to read the right locale's copy out of. Nothing about the
+ * mapping itself is stateful — hence `@ReadOnlyComposable`, which keeps it out of recomposition
+ * bookkeeping entirely.
+ */
+@Composable
+@ReadOnlyComposable
 internal fun ExportStage.sentence(): String = when (this) {
-    ExportStage.PREPARING -> ExportCopy.STAGE_PREPARING
-    ExportStage.GATHERING -> ExportCopy.STAGE_GATHERING
-    ExportStage.WRITING -> ExportCopy.STAGE_WRITING
-    ExportStage.COPYING_MEDIA -> ExportCopy.STAGE_MEDIA
-    ExportStage.DONE -> ExportCopy.STAGE_DONE
+    ExportStage.PREPARING -> stringResource(R.string.export_stage_preparing)
+    ExportStage.GATHERING -> stringResource(R.string.export_stage_gathering)
+    ExportStage.WRITING -> stringResource(R.string.export_stage_writing)
+    ExportStage.COPYING_MEDIA -> stringResource(R.string.export_stage_media)
+    ExportStage.DONE -> stringResource(R.string.export_stage_done)
 }
 
+/** The outcome, in one sentence. Cancelling says nothing at all — see [ExportFailure.Cancelled]. */
+@Composable
+@ReadOnlyComposable
 internal fun ExportResult.sentence(): String = when (this) {
     is ExportResult.Written -> when (origin) {
-        ExportOrigin.SERVER -> ExportCopy.DONE_COMPLETE
-        ExportOrigin.LOCAL -> ExportCopy.DONE_LOCAL
+        ExportOrigin.SERVER -> stringResource(R.string.export_done_complete)
+        ExportOrigin.LOCAL -> stringResource(R.string.export_done_local)
     }
 
     is ExportResult.Failed -> when (failure) {
         ExportFailure.Cancelled -> ""
-        ExportFailure.CannotWrite -> ExportCopy.ERROR_CANNOT_WRITE
-        ExportFailure.NothingToExport -> ExportCopy.NOTHING_YET
-        ExportFailure.Unknown -> ExportCopy.ERROR_UNKNOWN
+        ExportFailure.CannotWrite -> stringResource(R.string.export_error_cannot_write)
+        ExportFailure.NothingToExport -> stringResource(R.string.export_nothing_yet)
+        ExportFailure.Unknown -> stringResource(R.string.export_error_unknown)
     }
-}
-
-/**
- * The words.
- *
- * TODO(i18n) — into `res/values` and `res/values-hi` string resources with `VaultCopy`, once the res tree is one place's
- *  to edit. `TECH.md` §3.1 puts i18n on day one.
- */
-internal object ExportCopy {
-
-    const val EYEBROW = "Keep a copy"
-
-    const val HEADLINE = "Take everything with you, whenever you like."
-
-    const val BODY =
-        "This saves the whole vault as a folder of ordinary files — the messages, the photos, " +
-            "and a page that opens in any web browser. It needs no app, no account and no " +
-            "internet to read, now or in twenty years."
-
-    const val WHERE =
-        "Put it somewhere that is not this phone. One copy is not a copy."
-
-    const val CHOOSE = "Choose where to save it"
-
-    const val NOTHING_YET = "There is nothing in this vault to save yet."
-
-    const val STAGE_PREPARING = "Getting ready…"
-    const val STAGE_GATHERING = "Reading the vault…"
-    const val STAGE_WRITING = "Writing the messages…"
-    const val STAGE_MEDIA = "Copying the photos…"
-    const val STAGE_DONE = "Saved."
-
-    const val DONE_COMPLETE = "Saved. That is the whole vault."
-    const val DONE_LOCAL =
-        "Saved. That is everything this phone has. If it has been offline for a while, do this " +
-            "again once it has caught up."
-
-    const val MEDIA_MISSING =
-        "Some photos had not been downloaded to this phone yet, so they are not in the file. " +
-            "They are not lost — there is a note in the folder explaining it."
-
-    const val ERROR_CANNOT_WRITE = "That did not save. There may be no room where you chose."
-    const val ERROR_UNKNOWN = "That did not save. Try again, or try somewhere else."
 }

@@ -61,24 +61,36 @@ fun VaultText(
 /**
  * Which message token a body gets, by the script it is written in.
  *
- * Devanagari's line box is taller than Latin's, so `AvType.messageIndic` is authored separately
- * with its own size and its own (larger) line-height multiplier rather than derived from the
- * Latin one. `DESIGN.md` §4.1 is explicit that a card sized against English clips Indic text.
+ * Each Indic script gets its **own** token — [AvType.messageIndic] for Devanagari,
+ * [AvType.messageGurmukhi], [AvType.messageTamil] — authored in `shared/design/type.json` with
+ * its own size and its own line-height multiplier, measured from that face's metrics. None of
+ * them is derived from the Latin token, because the three scripts do not share a line box:
+ * Devanagari stacks conjuncts, Gurmukhi sits between Latin and Devanagari, and Tamil is both the
+ * tallest (cap 829/1000em) and the deepest (-443/1000em) of the four. `DESIGN.md` §4.1 is
+ * explicit that a card sized against English clips Indic text.
  *
- * **Known gap, carried from `DESIGN.md` §4.1:** the token set covers Latin and Devanagari.
- * Gurmukhi (`pa`) and Tamil (`ta`) faces are not authored yet, so those languages currently fall
- * through to [AvType.message] and will render through the platform's fallback face. That is a
- * real gap in the design system, not something these screens can paper over — the fix is a
- * `messageGurmukhi`/`messageTamil` token with reconciled vertical metrics.
+ * This closes the gap §4.1 named: `pa` and `ta` no longer fall through to a platform fallback
+ * face mid-message. The faces themselves are bundled — see `androidApp/FONTS.md`.
+ *
+ * Matching is on the **language subtag only**, lower-cased, so `pa-IN` and `PA` route like `pa`.
+ * A script subtag is not consulted: `pa-Arab` (Shahmukhi, written in Arabic script) would route
+ * to Gurmukhi and render wrongly. That is a real limitation, and the honest place to fix it is
+ * the contributor's language picker, which only ever emits bare `hi`/`pa`/`ta`/`en` today.
  */
 fun messageToken(lang: LanguageTag): AvTextStyle =
-    if (lang.value.lowercase().substringBefore('-') in DEVANAGARI_LANGUAGES) {
-        AvType.messageIndic
-    } else {
-        AvType.message
+    when (lang.value.lowercase().substringBefore('-')) {
+        in DEVANAGARI_LANGUAGES -> AvType.messageIndic
+        in GURMUKHI_LANGUAGES -> AvType.messageGurmukhi
+        in TAMIL_LANGUAGES -> AvType.messageTamil
+        else -> AvType.message
     }
 
 private val DEVANAGARI_LANGUAGES = setOf("hi", "mr", "ne", "sa", "bho", "mai", "kok")
+
+/** Punjabi. `pnb` (Western Punjabi) is deliberately absent: it is normally written in Shahmukhi. */
+private val GURMUKHI_LANGUAGES = setOf("pa")
+
+private val TAMIL_LANGUAGES = setOf("ta")
 
 /**
  * A tap, with weight.

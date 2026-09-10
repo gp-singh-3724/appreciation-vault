@@ -1,15 +1,27 @@
 package com.example.vault.android.auth
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.res.stringResource
+import com.example.vault.R
+
 /**
  * The words on the sign-in and recovery screens.
  *
- * Held here for the same reason [com.example.vault.android.safety.CrisisCopy] is held next to the
- * crisis data: `res/values/` belongs to another part of the app in M3, and a string that exists
- * in one of two places is worse than one that exists honestly in the wrong place. The app's other
- * screens read from `com.example.vault.android.ui.copy.VaultCopy`, and these belong there.
+ * **Where the words actually are.** In `res/values/strings.xml` under `auth_*`, with Hindi in
+ * `res/values-hi/`. `TECH.md` §3.1 puts i18n on day one and Hindi cannot ship out of Kotlin
+ * literals, so this object is no longer a store of strings — it is the named seam between the
+ * screens and the resource ids, and it is where the *reasoning* lives. The register below is the
+ * reason each sentence is what it is; a translator gets the short form of it in the XML comments.
  *
- * TODO(i18n) — fold into `VaultCopy` and then into `res/values` and `res/values-hi` string resources, with `hi` at the
- *  same time. `TECH.md` §3.1 puts i18n on day one.
+ * Reading a resource needs a composition, which is why everything here is a `@Composable` getter.
+ * The call sites did not have to change for that: they are all inside composables already, and
+ * `AuthCopy.HEADLINE` still reads as a constant at the point of use.
+ *
+ * There are no exceptions left. The two reads that happen outside a composition go to the same
+ * ids by another route: `AuthScreen.kt`'s `AuthFailure.sentence()` became `@Composable` (its one
+ * call site already was), and `AppSignIn.openSupportMail()` is a `Context` extension, so it calls
+ * `getString(R.string.auth_recovery_eyebrow)`. No auth string exists twice any more.
  *
  * ### The register
  *
@@ -25,67 +37,87 @@ package com.example.vault.android.auth
  */
 internal object AuthCopy {
 
-    const val EYEBROW = "Your vault"
+    val EYEBROW: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_eyebrow)
 
-    const val HEADLINE = "Sign in to keep this vault in more than one place."
+    val HEADLINE: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_headline)
 
     /** The sentence that has to be true, and has to be said. */
-    const val BODY =
-        "Your vault already works on this phone without an account. Signing in adds a second " +
-            "copy, so it survives losing the phone."
+    val BODY: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_body)
 
-    const val GOOGLE = "Continue with Google"
-    const val EMAIL = "Use an email address"
+    val GOOGLE: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_google)
 
-    const val EMAIL_PROMPT = "Where should the code go?"
-    const val EMAIL_PLACEHOLDER = "you@example.com"
-    const val EMAIL_SEND = "Send me a code"
+    val EMAIL: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_email)
 
-    const val CODE_PROMPT = "We have sent a code. It is six digits."
-    const val CODE_PLACEHOLDER = "000000"
-    const val CODE_SUBMIT = "Continue"
-    const val CODE_RESEND = "Send another one"
+    val EMAIL_PROMPT: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_email_prompt)
 
-    const val SKIP = "Not now"
-    const val RECOVERY_LINK = "I cannot get in"
+    val EMAIL_PLACEHOLDER: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_email_placeholder)
 
-    // ── Failures. One honest sentence each; never a status code, never a stack trace. ──
+    val EMAIL_SEND: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_email_send)
 
-    const val ERROR_OFFLINE = "No connection. Your vault still works without one."
-    const val ERROR_BAD_CODE = "That code did not work. Codes expire after a while."
-    const val ERROR_NO_GOOGLE = "No Google account is available on this phone. Email works."
-    const val ERROR_NOT_CONFIGURED = "This build cannot sign in. That is a fault at our end."
-    const val ERROR_UNKNOWN = "That did not work. Try again in a moment."
+    val CODE_PROMPT: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_code_prompt)
+
+    val CODE_PLACEHOLDER: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_code_placeholder)
+
+    val CODE_SUBMIT: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_code_submit)
+
+    val CODE_RESEND: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_code_resend)
+
+    val SKIP: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_skip)
+
+    val RECOVERY_LINK: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_recovery_link)
 
     // ── Recovery ──
 
-    const val RECOVERY_EYEBROW = "Getting back in"
+    /**
+     * Also the subject line of the mail `AppSignIn.openSupportMail()` composes — that one is a
+     * plain `Context` extension, so it reads `R.string.auth_recovery_eyebrow` with `getString`
+     * rather than through this getter. Same id, same locale, one place to translate.
+     */
+    val RECOVERY_EYEBROW: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_recovery_eyebrow)
 
     /** The first thing on the screen, because it is the thing they came to find out. */
-    const val RECOVERY_REASSURANCE =
-        "Nothing has been deleted. Vaults are not removed, and messages written for you stay " +
-            "written for you."
+    val RECOVERY_REASSURANCE: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_recovery_reassurance)
 
-    const val RECOVERY_EMAIL_TITLE = "Try the email address you used"
-    const val RECOVERY_EMAIL_BODY =
-        "A code goes to the address, not to the phone. You can read it on a laptop and type it " +
-            "here."
+    val RECOVERY_EMAIL_TITLE: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_recovery_email_title)
 
-    const val RECOVERY_GOOGLE_TITLE = "Try the Google account you used"
-    const val RECOVERY_GOOGLE_BODY =
-        "If you signed in with Google before, it will be the account you had then — not " +
-            "necessarily the one this phone uses now."
+    val RECOVERY_EMAIL_BODY: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_recovery_email_body)
 
-    const val RECOVERY_EXPORT_TITLE = "Take a copy first"
-    const val RECOVERY_EXPORT_BODY =
-        "Whatever is already on this phone can be saved somewhere else right now, without " +
-            "signing in to anything. Do this before you try anything else."
+    val RECOVERY_GOOGLE_TITLE: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_recovery_google_title)
 
-    const val RECOVERY_LOST_TITLE = "The address itself is gone"
-    const val RECOVERY_LOST_BODY =
-        "This is the one case we cannot solve from here, and it is the one we take most " +
-            "seriously. Write to us and a person will read it — say which address you used and " +
-            "roughly when. Do not delete the app in the meantime: the copy on this phone is real."
+    val RECOVERY_GOOGLE_BODY: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_recovery_google_body)
 
-    const val RECOVERY_CONTACT = "Write to us"
+    val RECOVERY_EXPORT_TITLE: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_recovery_export_title)
+
+    val RECOVERY_EXPORT_BODY: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_recovery_export_body)
+
+    val RECOVERY_LOST_TITLE: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_recovery_lost_title)
+
+    val RECOVERY_LOST_BODY: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_recovery_lost_body)
+
+    val RECOVERY_CONTACT: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_recovery_contact)
 }

@@ -7,6 +7,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.unit.Density
 import com.example.vault.shared.design.generated.AvMode
+import com.example.vault.android.auth.AccountRecoveryScreen
+import com.example.vault.android.auth.AuthFailure
+import com.example.vault.android.auth.RecoveryActions
+import com.example.vault.android.auth.SignInActions
+import com.example.vault.android.auth.SignInScreen
+import com.example.vault.android.auth.SignInState
+import com.example.vault.android.auth.SignInStep
 import com.example.vault.android.design.AvTheme
 import com.example.vault.android.ui.add.AddYourOwnScreen
 import com.example.vault.android.ui.add.ComposeItemScreen
@@ -39,11 +46,64 @@ class Surface(val name: String, val content: @Composable () -> Unit)
  * (`DESIGN.md` §4.1: Indic line boxes are taller and a card sized against English clips), three
  * people including one who has died, and the full crisis directory.
  *
- * The reveal is absent because it is not built — `VaultScreens.Reveal` delegates to
- * `UnwiredScreens`. Listing a placeholder here would be asserting the constitution against a
- * screen that says "Not built yet".
+ * **What is not here, and why.** Three things, named rather than left for a reader to discover,
+ * because a list that claims to be complete is worth nothing if its gaps are invisible:
+ *
+ *  - The **reveal**, because it is not built — `VaultScreens.Reveal` delegates to
+ *    `UnwiredScreens`. Listing a placeholder here would be asserting the constitution against a
+ *    screen that says "Not built yet".
+ *  - **`ExportScreen`**, which is written and translated but which nothing navigates to yet:
+ *    `AppScreens` has no export destination and `grep` finds no caller. It belongs here the day
+ *    a route reaches it, and not before — a screen no build can reach is not a screen this build
+ *    ships.
+ *  - The recovery screen's **export row**, for the same reason one layer down. `AppSignIn` is
+ *    the only way to that screen and passes `hasLocalVault = false`: recovery is only reachable
+ *    from a device with no vault on it, so there is nothing to take a copy of. The row itself is
+ *    the same `RecoveryRow` as the two above it, which are rendered.
+ *
+ * Everything the app can actually put on the glass is here. In particular the auth screens are:
+ * `MainActivity` renders `AppSignIn` instead of the vault on any device that has never held one,
+ * so sign-in is the literal first screen of a fresh install — and the screen whose copy moved
+ * into `res/values` and `res/values-hi` most recently, which is the change most likely to break
+ * a line at 200%.
  */
 fun builtSurfaces(): List<Surface> = listOf(
+    // The first screen of a fresh install — `MainActivity` renders `AppSignIn` before the vault
+    // whenever `AppSession.neverHadAVault`. In the build that has a Google client id, since the
+    // affordance is config-gated rather than unbuilt (`AuthConfig.googleAvailable`), and carrying
+    // a failure, since that quiet line is a real state and one more sentence to fit.
+    Surface("SignIn") {
+        SignInScreen(
+            state = SignInState(
+                step = SignInStep.CHOOSE,
+                googleAvailable = true,
+                failure = AuthFailure.NoGoogleAccount,
+            ),
+            actions = SignInActions(),
+        )
+    },
+    // The second step, as it is entered: the code field empty, so the field is rendering its
+    // placeholder. That placeholder is "000000" — see `NoBareCountAnywhereTest.offenceIn`, which
+    // carves out what a text input draws rather than pretending this screen does not ship.
+    Surface("SignIn (code step)") {
+        SignInScreen(
+            state = SignInState(
+                step = SignInStep.CODE,
+                email = "grandmother@example.com",
+                failure = AuthFailure.BadCode,
+            ),
+            actions = SignInActions(),
+        )
+    },
+    // Where "I cannot get in" goes. `TECH.md` §7 calls this the worst support case in the
+    // product, and it is the screen a frightened person reads at the largest text size they own.
+    Surface("AccountRecovery") {
+        AccountRecoveryScreen(
+            actions = RecoveryActions(),
+            googleAvailable = true,
+            hasLocalVault = false,
+        )
+    },
     // The most important screen in the app (`DESIGN.md` §8.1).
     Surface("EmptyState") {
         EmptyStateScreen(onSeed = {}, onWriteForSomeoneElse = null)

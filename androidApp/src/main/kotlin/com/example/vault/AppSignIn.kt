@@ -11,7 +11,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.example.vault.android.auth.AccountRecoveryScreen
-import com.example.vault.android.auth.AuthCopy
 import com.example.vault.android.auth.AuthOutcome
 import com.example.vault.android.auth.RecoveryActions
 import com.example.vault.android.auth.SignInActions
@@ -123,7 +122,7 @@ fun AppSignIn(session: AppSession, onSkip: () -> Unit) {
  */
 private fun android.content.Context.openSupportMail() {
     val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
-        putExtra(Intent.EXTRA_SUBJECT, AuthCopy.RECOVERY_EYEBROW)
+        putExtra(Intent.EXTRA_SUBJECT, getString(R.string.auth_recovery_eyebrow))
     }
     runCatching { startActivity(intent) }
 }

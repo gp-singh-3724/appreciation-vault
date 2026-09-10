@@ -31,11 +31,68 @@
         android:theme="@style/Theme.Vault">
 
         <!--
-          allowBackup="false" and no android:dataExtractionRules: the local vault is a
-          SQLCipher database (TECH.md §6.3) whose key lives in the Android Keystore and does
-          NOT leave the device. A cloud backup of the database file would be an encrypted blob
-          nothing could ever open — worse than useless, because it looks like a backup. The
-          real durability promise (C3) is server-side plus export, not Auto Backup.
+          allowBackup="false": the local vault is a SQLCipher database (TECH.md §6.3) whose key
+          lives in the Android Keystore, is hardware-backed, and cannot be exported from the
+          device at all. A cloud backup of the database file would therefore be an encrypted
+          blob that nothing, anywhere, could ever open — worse than useless, because it looks
+          like a backup. The real durability promise (C3) is server-side plus export, not Auto
+          Backup, and TECH.md §6.3 is explicit that the on-device copy is the one an attacker
+          reaches: shipping it to Drive adds a second place to steal it from and buys nothing.
+
+          VERIFIED, not assumed. `aapt2 dump xmltree` over the packaged release APK (the exact
+          command is in docs/RELEASE.md §2.1 — it cannot be repeated here, because its flag
+          contains a double hyphen and XML comments may not) prints exactly one relevant
+          attribute —
+
+              android:allowBackup=false
+
+          — and no networkSecurityConfig, no usesCleartextTraffic and no debuggable. The same
+          dump over the debug APK prints networkSecurityConfig=@0x7f120001 and debuggable=true.
+          That is the src/debug/ overlay doing its job: the emulator's 10.0.2.2 cleartext
+          exception is structurally incapable of reaching a release build, because it is not
+          merged into one. See docs/RELEASE.md §2 for the command.
+
+          ── ONE GAP, DELIBERATELY LEFT OPEN AND WRITTEN DOWN ──────────────────────────────
+
+          `allowBackup="false"` is NOT the whole story on Android 12+. Google's own Auto Backup
+          documentation says, verbatim:
+
+              "For apps targeting Android 12 (API level 31) or higher, this behavior varies.
+               On devices from some device manufacturers, specifying android:allowBackup="false"
+               disables cloud-based backup and restore (such as Google Drive backups) but
+               doesn't disable device-to-device transfers for the app."
+
+          and, about the newer rules file:
+
+              "If there are no rules for a particular backup mode, such as if the
+               <device-transfer> section is missing, that mode is fully enabled for all content
+               except for no-backup and cache directories."
+
+          This app targets 36. So on some OEM devices, a phone-to-phone transfer still copies
+          /data/data/<pkg> — vault.db included — to the new handset.
+
+          How bad is it, honestly: not very, and it is not a data-loss bug. The Keystore key is
+          hardware-bound and does not transfer, so `VaultKeyStore.unseal()` fails on the new
+          device and `VaultDatabaseFactory.driver()` takes its `discardExistingDatabase` path —
+          it deletes the unreadable file and the media beside it, and `SyncSession.start` treats
+          the empty state as a full resync from the server. The user lands in the right place.
+          What is left is a privacy nit with no upside: an encrypted blob nobody can open gets
+          copied to one more device.
+
+          Closing it needs a file this change does not own —
+
+              androidApp/src/main/res/xml/data_extraction_rules.xml
+                  <data-extraction-rules>
+                      <cloud-backup><exclude domain="root" /></cloud-backup>
+                      <device-transfer><exclude domain="root" /></device-transfer>
+                  </data-extraction-rules>
+
+          plus android:dataExtractionRules="@xml/data_extraction_rules" on this tag. The
+          alternative, and the better one if the storage layer is being touched anyway, is to
+          move vault.db and the blob store into getNoBackupFilesDir(): the quote above says that
+          directory is excluded from every transfer mode with no XML at all.
+
+          Tracked in docs/RELEASE.md §2 as a pre-upload item rather than fixed here.
         -->
 
         <activity

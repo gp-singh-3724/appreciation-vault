@@ -135,6 +135,17 @@ object OnDevice {
      * in the app's own private directory, alongside the vault it is making a claim about.
      */
     fun handoffFile(context: Context = app): File = File(context.filesDir, "on-device-handoff.txt")
+
+    /**
+     * A handoff belonging to one test class.
+     *
+     * There is more than one two-phase test now — a note surviving a restart, and a vault that
+     * opens with nothing to sync from — and both wipe the device in their first method. Sharing
+     * one file would mean whichever ran second silently overwrote the other's claim, and the
+     * failure would read as "the note was lost" rather than as "two tests collided".
+     */
+    fun handoffFile(name: String, context: Context = app): File =
+        File(context.filesDir, "on-device-handoff-$name.txt")
 }
 
 /**

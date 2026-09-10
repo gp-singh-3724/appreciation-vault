@@ -95,7 +95,7 @@ public object AvColours {
     }
 }
 
-public enum class AvFontFamily { BODY, UI, DEVANAGARI }
+public enum class AvFontFamily { BODY, UI, DEVANAGARI, GURMUKHI, TAMIL }
 
 public class AvFontStack internal constructor(
     public val name: String,
@@ -131,6 +131,20 @@ public object AvType {
         family = AvFontFamily.DEVANAGARI,
         sizeSp = 18.0f,
         lineHeight = 1.72f,
+        weight = 400,
+        trackingEm = 0.0f,
+    )
+    public val messageGurmukhi: AvTextStyle = AvTextStyle(
+        family = AvFontFamily.GURMUKHI,
+        sizeSp = 18.5f,
+        lineHeight = 1.64f,
+        weight = 400,
+        trackingEm = 0.0f,
+    )
+    public val messageTamil: AvTextStyle = AvTextStyle(
+        family = AvFontFamily.TAMIL,
+        sizeSp = 18.0f,
+        lineHeight = 1.78f,
         weight = 400,
         trackingEm = 0.0f,
     )
@@ -208,13 +222,13 @@ public object AvType {
     public val families: Map<AvFontFamily, AvFontStack> = mapOf(
         AvFontFamily.BODY to AvFontStack(
             name = "Source Serif 4",
-            stack = listOf("Source Serif 4", "Georgia", "serif"),
+            stack = listOf("Source Serif 4", "Noto Serif Devanagari", "Noto Serif Gurmukhi", "Noto Serif Tamil", "Georgia", "serif"),
             weights = listOf(400, 600),
             scripts = listOf("latin"),
         ),
         AvFontFamily.UI to AvFontStack(
             name = "Instrument Sans",
-            stack = listOf("Instrument Sans", "system-ui", "sans-serif"),
+            stack = listOf("Instrument Sans", "Noto Serif Devanagari", "Noto Serif Gurmukhi", "Noto Serif Tamil", "system-ui", "sans-serif"),
             weights = listOf(400, 500),
             scripts = listOf("latin"),
         ),
@@ -223,6 +237,18 @@ public object AvType {
             stack = listOf("Noto Serif Devanagari", "Source Serif 4", "serif"),
             weights = listOf(400),
             scripts = listOf("devanagari"),
+        ),
+        AvFontFamily.GURMUKHI to AvFontStack(
+            name = "Noto Serif Gurmukhi",
+            stack = listOf("Noto Serif Gurmukhi", "Source Serif 4", "serif"),
+            weights = listOf(400),
+            scripts = listOf("gurmukhi"),
+        ),
+        AvFontFamily.TAMIL to AvFontStack(
+            name = "Noto Serif Tamil",
+            stack = listOf("Noto Serif Tamil", "Source Serif 4", "serif"),
+            weights = listOf(400),
+            scripts = listOf("tamil"),
         ),
     )
 

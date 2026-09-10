@@ -1,15 +1,145 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Only the strings the FRAMEWORK reads live here — the launcher label and the accessibility
-  labels the manifest needs. Everything a person reads inside the app is Compose text owned by
-  the screen that shows it.
+  The English copy for the screens that have been moved out of Kotlin literals.
 
-  TECH.md §3.1: i18n from day one. values-hi/ is the Hindi counterpart; the prompt anchors are
-  the most carefully-worded text in the product and get real translation, never machine
-  translation.
+  TECH.md §3.1: i18n from day one, in both web and app. `values-hi/` is the Hindi counterpart and
+  every name below has an entry there. The prompt anchors are the most carefully-worded text in
+  the product and get real translation, never machine translation.
+
+  **The values here are verbatim.** Each one was lifted character-for-character out of the Kotlin
+  object that used to hold it. Instrumentation tests assert against rendered English; a stray
+  comma here is a silent test failure somewhere else. Change a value only by deciding to change
+  the copy, never while tidying.
+
+  The reasoning behind each block of copy — why a sentence is worded the way it is, and what it
+  is forbidden from saying — stays in the KDoc of the file that renders it. The comments below
+  say only what a translator needs in order not to break it.
 -->
 <resources>
     <!-- Deliberately not a brand name: TECH.md §7.2, the name is not settled and nothing
          baked into a build may depend on it. -->
     <string name="app_name">Vault</string>
+
+    <!-- ══ Sign-in and account recovery ═══════════════════════════════════════════════════════
+         Rendered by com.example.vault.android.auth.AuthScreen / AccountRecoveryScreen; the
+         register, and the two rules it exists to obey, are documented on AuthCopy.
+
+         For a translator, those two rules are the whole brief:
+           · Never imply the vault is behind the account. It is not. Every sentence says what
+             signing in *adds*, never what not signing in *costs*.
+           · Never manufacture urgency (DESIGN.md §13). No "don't lose your vault".
+    -->
+    <string name="auth_eyebrow">Your vault</string>
+    <string name="auth_headline">Sign in to keep this vault in more than one place.</string>
+    <!-- The sentence that has to be true, and has to be said. -->
+    <string name="auth_body">Your vault already works on this phone without an account. Signing in adds a second copy, so it survives losing the phone.</string>
+
+    <string name="auth_google">Continue with Google</string>
+    <string name="auth_email">Use an email address</string>
+
+    <string name="auth_email_prompt">Where should the code go?</string>
+    <!-- An example address, not a sentence: the same in every language. -->
+    <string name="auth_email_placeholder" translatable="false">you@example.com</string>
+    <string name="auth_email_send">Send me a code</string>
+
+    <string name="auth_code_prompt">We have sent a code. It is six digits.</string>
+    <!-- The shape of the field, not words. Never localised into Devanagari digits: the field
+         accepts ASCII digits and a placeholder that cannot be typed is a trap. -->
+    <string name="auth_code_placeholder" translatable="false">000000</string>
+    <string name="auth_code_submit">Continue</string>
+    <string name="auth_code_resend">Send another one</string>
+
+    <string name="auth_skip">Not now</string>
+    <string name="auth_recovery_link">I cannot get in</string>
+
+    <!-- ── Getting back in ──
+         The first line on the recovery screen is the thing they came to find out, so it goes
+         first and it is a statement of fact, not an apology. -->
+    <string name="auth_recovery_reassurance">Nothing has been deleted. Vaults are not removed, and messages written for you stay written for you.</string>
+
+    <string name="auth_recovery_email_title">Try the email address you used</string>
+    <string name="auth_recovery_email_body">A code goes to the address, not to the phone. You can read it on a laptop and type it here.</string>
+
+    <string name="auth_recovery_google_title">Try the Google account you used</string>
+    <string name="auth_recovery_google_body">If you signed in with Google before, it will be the account you had then — not necessarily the one this phone uses now.</string>
+
+    <string name="auth_recovery_export_title">Take a copy first</string>
+    <string name="auth_recovery_export_body">Whatever is already on this phone can be saved somewhere else right now, without signing in to anything. Do this before you try anything else.</string>
+
+    <string name="auth_recovery_lost_title">The address itself is gone</string>
+    <string name="auth_recovery_lost_body">This is the one case we cannot solve from here, and it is the one we take most seriously. Write to us and a person will read it — say which address you used and roughly when. Do not delete the app in the meantime: the copy on this phone is real.</string>
+
+    <string name="auth_recovery_contact">Write to us</string>
+
+    <!-- ── The recovery eyebrow and the sign-in errors ──
+
+         Read from here like everything else. The eyebrow has two readers: AuthCopy.RECOVERY_EYEBROW
+         for the recovery screen, and AppSignIn.openSupportMail(), a Context extension, which calls
+         getString() for the mail subject. The five auth_error_* are read by AuthScreen.kt's
+         `AuthFailure.sentence()`, which is @Composable for that reason — a person who cannot get in
+         is exactly who should not hit an English error under a Hindi headline. -->
+    <string name="auth_recovery_eyebrow">Getting back in</string>
+    <!-- One honest sentence each; never a status code, never a stack trace. -->
+    <string name="auth_error_offline">No connection. Your vault still works without one.</string>
+    <string name="auth_error_bad_code">That code did not work. Codes expire after a while.</string>
+    <string name="auth_error_no_google">No Google account is available on this phone. Email works.</string>
+    <string name="auth_error_not_configured">This build cannot sign in. That is a fault at our end.</string>
+    <string name="auth_error_unknown">That did not work. Try again in a moment.</string>
+
+    <!-- ══ The crisis screen ═══════════════════════════════════════════════════════════════════
+         Read by com.example.vault.android.safety.CrisisCopy. Translating these is a
+         duty-of-care ticket, not a localisation one.
+
+         Four rules, and a translation that breaks one of them is wrong even if it is fluent:
+           1. No urgency. No "immediately", no "right now" imperative, no exclamation.
+           2. No diagnosis. The screen never names what it thinks is happening to the reader.
+           3. No permission-seeking. crisis_reassurance is load-bearing — the largest failure of
+              screens like this is that people rule themselves out of them.
+           4. No numbers as scores (DESIGN.md §13). A phone number is a phone number; there is
+              no count of resources and no "3 helplines available".
+    -->
+    <string name="crisis_entry_lead">If you want to talk to someone tonight —</string>
+    <!-- The tappable half of crisis_entry_lead, underlined in the accent. -->
+    <string name="crisis_entry_link">here is who to call</string>
+    <string name="crisis_title">Who to call</string>
+    <string name="crisis_intro">These are free, confidential, and answered by people.</string>
+    <!-- The sentence that stops people ruling themselves out. -->
+    <string name="crisis_reassurance">You do not have to be in crisis to call one. Most of the people who ring are having an ordinary bad night.</string>
+    <!-- Followed by the number and a full stop: "If someone is in danger right now, call 112."
+         Rendered as a closing line and never as a row. -->
+    <string name="crisis_emergency_lead">If someone is in danger right now, call</string>
+    <string name="crisis_back">Back</string>
+    <!-- Shown if no dialer, browser or messaging app exists to take the intent. -->
+    <string name="crisis_cannot_open">This phone has nothing that can open that.</string>
+
+    <!-- ══ Keep a copy — the export screen ═════════════════════════════════════════════════════
+         Rendered by com.example.vault.android.export.ExportScreen, which documents why the copy
+         is written this way. For a translator:
+           · The screen says what the archive *is* — a folder of files that opens in a browser,
+             with no app and no account — because that is the reassurance, not the mechanism.
+           · It says where the copy should go: not this phone. One copy is not a copy.
+           · It never says how many messages there are. The stages below are words on purpose;
+             "47 of 112" is a score with a progress bar around it (DESIGN.md §13).
+    -->
+    <string name="export_eyebrow">Keep a copy</string>
+    <string name="export_headline">Take everything with you, whenever you like.</string>
+    <string name="export_body">This saves the whole vault as a folder of ordinary files — the messages, the photos, and a page that opens in any web browser. It needs no app, no account and no internet to read, now or in twenty years.</string>
+    <string name="export_where">Put it somewhere that is not this phone. One copy is not a copy.</string>
+    <string name="export_choose">Choose where to save it</string>
+    <string name="export_nothing_yet">There is nothing in this vault to save yet.</string>
+
+    <!-- Stage, in words. No count, no percentage, no bar. -->
+    <string name="export_stage_preparing">Getting ready…</string>
+    <string name="export_stage_gathering">Reading the vault…</string>
+    <string name="export_stage_writing">Writing the messages…</string>
+    <string name="export_stage_media">Copying the photos…</string>
+    <string name="export_stage_done">Saved.</string>
+
+    <string name="export_done_complete">Saved. That is the whole vault.</string>
+    <string name="export_done_local">Saved. That is everything this phone has. If it has been offline for a while, do this again once it has caught up.</string>
+
+    <string name="export_media_missing">Some photos had not been downloaded to this phone yet, so they are not in the file. They are not lost — there is a note in the folder explaining it.</string>
+
+    <string name="export_error_cannot_write">That did not save. There may be no room where you chose.</string>
+    <string name="export_error_unknown">That did not save. Try again, or try somewhere else.</string>
 </resources>

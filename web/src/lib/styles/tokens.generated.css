@@ -88,9 +88,11 @@
 
 :root {
   /* ---- type ---- */
-  --av-font-body: "Source Serif 4", Georgia, serif;
-  --av-font-ui: "Instrument Sans", system-ui, sans-serif;
+  --av-font-body: "Source Serif 4", "Noto Serif Devanagari", "Noto Serif Gurmukhi", "Noto Serif Tamil", Georgia, serif;
+  --av-font-ui: "Instrument Sans", "Noto Serif Devanagari", "Noto Serif Gurmukhi", "Noto Serif Tamil", system-ui, sans-serif;
   --av-font-devanagari: "Noto Serif Devanagari", "Source Serif 4", serif;
+  --av-font-gurmukhi: "Noto Serif Gurmukhi", "Source Serif 4", serif;
+  --av-font-tamil: "Noto Serif Tamil", "Source Serif 4", serif;
 
   --av-type-message-family: var(--av-font-body);
   --av-type-message-size: 1.1875rem;
@@ -104,6 +106,18 @@
   --av-type-message-indic-line-height: 1.72;
   --av-type-message-indic-weight: 400;
   --av-type-message-indic-tracking: 0em;
+  --av-type-message-gurmukhi-family: var(--av-font-gurmukhi);
+  --av-type-message-gurmukhi-size: 1.15625rem;
+  /* unitless on purpose: a fixed line box clips Devanagari and Gurmukhi */
+  --av-type-message-gurmukhi-line-height: 1.64;
+  --av-type-message-gurmukhi-weight: 400;
+  --av-type-message-gurmukhi-tracking: 0em;
+  --av-type-message-tamil-family: var(--av-font-tamil);
+  --av-type-message-tamil-size: 1.125rem;
+  /* unitless on purpose: a fixed line box clips Devanagari and Gurmukhi */
+  --av-type-message-tamil-line-height: 1.78;
+  --av-type-message-tamil-weight: 400;
+  --av-type-message-tamil-tracking: 0em;
   --av-type-title-family: var(--av-font-body);
   --av-type-title-size: 1.125rem;
   /* unitless on purpose: a fixed line box clips Devanagari and Gurmukhi */

@@ -20,29 +20,47 @@
  *   Source Serif 4             1036       -335       yMax 1003 / yMin -321
  *   Instrument Sans             970       -250       yMax  986 / yMin -296
  *   Noto Serif Devanagari       930       -625       U+0900-097F: 931 / -390
+ *   Noto Serif Gurmukhi        1006       -428       U+0A00-0A7F: 947 / -306
+ *   Noto Serif Tamil           1069       -492       U+0B80-0BFF: 953 / -443
  *
- * One shared box is imposed on all four faces so the baseline sits in the same
+ * One shared box is imposed on all six faces so the baseline sits in the same
  * place whichever face renders a run:
  *
  *   ascent-override   103.6%  = Source Serif 4's own ascender (the body face,
- *                               and the tallest of the three)
+ *                               and still the tallest of the five families —
+ *                               Tamil's typo ascender is 1069, but its tallest
+ *                               actual Tamil glyph reaches only 953)
  *   descent-override   39.0%  = deep enough for the deepest glyph in the
- *                               Devanagari block (-390) and for both Latin
- *                               faces; Noto's own -625 is a conservative Vedic
- *                               allowance, not a Hindi one
+ *                               Devanagari block (-390), for the Gurmukhi block
+ *                               (-306) and for both Latin faces; Noto's own
+ *                               -625 is a conservative Vedic allowance, not a
+ *                               Hindi one
  *   line-gap-override     0%
+ *
+ * The box is UNCHANGED by the two new faces, on purpose: widening it to fit
+ * Tamil would move every existing baseline, which is exactly the jump this
+ * reconciliation exists to prevent.
  *
  * CONSEQUENCE FOR THE TOKENS: the content box is 142.6% of the font size, so a
  * body line-height multiplier below ~1.43 makes lines touch. DESIGN.md §4
  * ("generous measure and leading") wants more than that anyway.
  *
+ * TAMIL OVERHANGS THE BOX BY 5.3%. U+0B86 ஆ bottoms out at -443, which is
+ * 0.053em below the -390 the descent-override allows for. Like the Vedic marks
+ * below, it draws into the LEADING rather than clipping — but only while the
+ * leading is deep enough. `messageTamil` is authored at line-height 1.78, so
+ * the half-leading is (1.78 - 1.426) / 2 = 0.177em, comfortably more than the
+ * 0.053em overhang. Anything that sets Tamil below ~1.53 reintroduces the clip.
+ *
  * Vedic marks outside U+0900-097F (U+1CD0-1CF9, U+A8E0-A8FF) are taller and
  * deeper than this box; they will draw into the leading rather than clip.
  *
- * NOT VERIFIED: optical size match between Devanagari and Latin. Noto Serif
- * Devanagari's x-height is 623 against Source Serif 4's 475, so Devanagari will
- * read larger at the same font-size. `size-adjust` is deliberately NOT set —
- * it needs a visual check against real Hindi text, not a computed ratio.
+ * NOT VERIFIED: optical size match between the scripts. x-heights are Source
+ * Serif 4 475, Gurmukhi 536, Tamil 554, Devanagari 623, so every Indic face
+ * reads larger than Latin at the same font-size. `size-adjust` is deliberately
+ * NOT set on any of them — it needs a visual check against real text in each
+ * script, not a computed ratio. The `message*` tokens compensate with size
+ * instead (19 / 18.5 / 18 / 18sp), which is a judgement, not a measurement.
  */
 
 /* ── Source Serif 4 — body. A humanist serif; reading is the product (§4). ── */
@@ -109,21 +127,100 @@
 		U+A8E0-A8FF, U+11B00-11B09;
 }
 
+/* ── Noto Serif Gurmukhi — Punjabi. Full face. ── */
+@font-face {
+	font-family: 'Noto Serif Gurmukhi';
+	src: url('/fonts/NotoSerifGurmukhi-Variable.woff2') format('woff2');
+	font-weight: 100 900;
+	font-style: normal;
+	font-display: swap;
+	ascent-override: 103.6%;
+	descent-override: 39%;
+	line-gap-override: 0%;
+	/*
+	 * No `font-stretch`: NotoSerifGurmukhi[wght].ttf has a wght axis and
+	 * nothing else. Declaring a width range the file cannot serve would let
+	 * the browser synthesise one.
+	 */
+	unicode-range:
+		U+0A00-0A7F, U+0951-0952, U+0964-0965, U+200C-200D, U+20B9, U+25CC, U+262C, U+A830-A839;
+}
+
+/* ── Noto Serif Tamil — Tamil. Full face. ── */
+@font-face {
+	font-family: 'Noto Serif Tamil';
+	src: url('/fonts/NotoSerifTamil-Variable.woff2') format('woff2');
+	font-weight: 100 900;
+	font-stretch: 62.5% 100%;
+	font-style: normal;
+	font-display: swap;
+	ascent-override: 103.6%;
+	descent-override: 39%;
+	line-gap-override: 0%;
+	/*
+	 * U+A8F1 is in the range the README originally suggested and is NOT in
+	 * this file's cmap — verified against the shipped WOFF2 — so it is left
+	 * out. Claiming a codepoint a face cannot draw only produces a tofu from
+	 * the wrong family.
+	 */
+	unicode-range:
+		U+0964-0965, U+0B82-0BFA, U+200C-200D, U+20B9, U+25CC;
+}
+
 /*
  * Family stacks live here, beside the faces they name. Sizes, weights, measure
- * and leading are TOKENS and belong to tokens.generated.css (DESIGN.md §12) —
- * these three are deliberately namespaced `--av-font-*` so the generator can
- * never collide with them.
+ * and leading are TOKENS and belong to tokens.generated.css (DESIGN.md §12).
  *
- * The Devanagari face is listed on BOTH stacks: a Hindi message inside an
- * otherwise-Latin UI must not fall through to a system font mid-message, which
- * is precisely the failure §4.1 calls out.
+ * Only `--av-font-serif` and `--av-font-sans` are authored here, and only
+ * because the generator has no family key by either of those names. It DOES
+ * emit one per family in type.json — `--av-font-body`, `--av-font-ui`,
+ * `--av-font-devanagari`, `--av-font-gurmukhi`, `--av-font-tamil` — and
+ * app.css imports tokens.generated.css second, so any per-face var restated
+ * here would be silently overridden. A `--av-font-devanagari` used to sit in
+ * this block doing exactly that; it is gone rather than left to look load-
+ * bearing. Use the generated vars for a single face.
  *
- * KNOWN GAP (DESIGN.md §4.1): Gurmukhi and Tamil faces are not here yet.
- * static/fonts/README.md lists exactly what to fetch.
+ * All three Indic faces are listed on BOTH stacks: a Hindi, Punjabi or Tamil
+ * message inside an otherwise-Latin UI must not fall through to a system font
+ * mid-message, which is precisely the failure §4.1 calls out.
+ *
+ * THESE TWO VARS ARE NOT WHERE THE COVERAGE COMES FROM, though, and it is worth
+ * being exact about why. `--av-font-serif` and `--av-font-sans` are inherited
+ * from `body` (app.css) and from `c/+layout.svelte`, and every surface that
+ * actually renders a message REPLACES that inherited stack with a token:
+ * reveal/MessageCard `.message`, organizer/MessageCard `.text`,
+ * contribute/WorkedExample and ScaffoldField's textarea all set
+ * `font-family: var(--av-type-message-family)` or `--av-type-prose-input-family`,
+ * both of which resolve to `--av-font-body`. So the Indic faces have to be on
+ * `--av-font-body` (and `--av-font-ui`) or a `pa`/`ta` message body never sees
+ * them. They are: the three faces are on `families.body.stack` and
+ * `families.ui.stack` in shared/design/type.json, and the generator emits them
+ * into tokens.generated.css. That is what makes the coverage unconditional —
+ * these two authored vars only keep the inherited default in step with it.
+ *
+ * DESIGN.md §4.1's named FACE gap is CLOSED here — Devanagari, Gurmukhi and
+ * Tamil all ship, and every surface reaches them. What is NOT closed is the
+ * web's per-script token routing: the generator emits
+ * `--av-type-message-gurmukhi-*` and `--av-type-message-tamil-*`, but the
+ * components that pick a message token by `bodyLang` still branch on
+ * Devanagari only. Those files are not part of this change; without them a
+ * `pa`/`ta` message renders in its own FACE at the LATIN size and leading —
+ * 19px/1.56 rather than the authored 18.5/1.64 and 18/1.78. Nothing clips
+ * there (1.56 clears the 1.426em content box, and its 0.067em half-leading
+ * clears Tamil's 0.053em overhang), but it is not the size the tokens author.
+ *
+ * Ordering note: 'Noto Serif Devanagari' comes first among the Indic faces, so
+ * a shared codepoint — danda U+0964, U+200C/200D, U+20B9 — inside an otherwise
+ * Latin run is drawn by it. That is deliberate and harmless: the three faces
+ * share one ascent/descent box, so nothing jumps. A whole message picks its own
+ * family var (`--av-font-gurmukhi`, `--av-font-tamil`) where its own face is
+ * first, so a Punjabi danda comes from the Gurmukhi face.
  */
 :root {
-	--av-font-serif: 'Source Serif 4', 'Noto Serif Devanagari', Georgia, 'Times New Roman', serif;
-	--av-font-sans: 'Instrument Sans', 'Noto Serif Devanagari', system-ui, -apple-system, sans-serif;
-	--av-font-devanagari: 'Noto Serif Devanagari', serif;
+	--av-font-serif:
+		'Source Serif 4', 'Noto Serif Devanagari', 'Noto Serif Gurmukhi', 'Noto Serif Tamil', Georgia,
+		'Times New Roman', serif;
+	--av-font-sans:
+		'Instrument Sans', 'Noto Serif Devanagari', 'Noto Serif Gurmukhi', 'Noto Serif Tamil',
+		system-ui, -apple-system, sans-serif;
 }

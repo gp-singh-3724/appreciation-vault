@@ -11,12 +11,88 @@
 // modules itself; applying the Kotlin Android plugin alongside it is a hard error, not a
 // warning. The Compose compiler plugin still has to be applied explicitly — it attaches to the
 // Kotlin compilation AGP created.
+// `import java.io.File` is required, not stylistic: inside a Gradle Kotlin DSL script the bare
+// name `java` resolves to the project's JavaPluginExtension, so the fully-qualified
+// `java.io.File` does not even parse. The same trap applies to `java.util.Properties`.
+import java.io.File
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // Versioned here rather than in the catalog because the catalog is not this module's to
     // edit. It is pinned to the exact Kotlin version in gradle/libs.versions.toml; the Compose
     // compiler plugin ships in lockstep with Kotlin and a mismatch fails at configuration time.
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.10"
+}
+
+// ── The release keystore, which is NOT in this repository ────────────────────────────────────
+//
+// `keystore.properties` and `*.jks` are both gitignored. The owner drops a keystore in and
+// fills this file in; nobody else ever has it, and nothing about a release build reads a secret
+// from anywhere else.
+//
+//     androidApp/keystore.properties        (or the repo root — both are checked)
+//     ────────────────────────────────────
+//     storeFile=../release.jks              # relative to the repo root, or absolute
+//     storePassword=…
+//     keyAlias=upload
+//     keyPassword=…
+//
+// The one behaviour this MUST NOT have is falling back to `signingConfigs.getByName("debug")`
+// when the file is absent. That is the common shape, and it silently produces a release APK
+// signed with the universally-known debug key: it installs, it runs, it looks finished, and it
+// can never be uploaded to Play or updated on any device that has it. So when the properties
+// are missing no signing config is attached at all, and `packageRelease` fails with the message
+// below — see the `tasks` block at the bottom of this file.
+//
+// Configuration-cache safe: this reads a file at configuration time, which Gradle tracks as an
+// input, so dropping the keystore in invalidates the cache and the next build picks it up.
+val keystorePropertiesFile: File = listOf(
+    project.file("keystore.properties"),
+    rootProject.file("keystore.properties"),
+).firstOrNull { it.isFile } ?: project.file("keystore.properties")
+
+val keystoreProperties: Properties = Properties().apply {
+    if (keystorePropertiesFile.isFile) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+
+fun keystoreProperty(name: String): String? =
+    keystoreProperties.getProperty(name)?.trim()?.takeIf { it.isNotEmpty() }
+
+val releaseKeystoreFile: File? = keystoreProperty("storeFile")?.let { path ->
+    File(path).let { if (it.isAbsolute) it else rootProject.file(path) }
+}
+
+// Deliberately strict: a keystore.properties that exists but is half-filled is a worse failure
+// than one that is absent, because the build gets further before it breaks.
+val releaseSigningReady: Boolean = releaseKeystoreFile?.isFile == true &&
+    listOf("storePassword", "keyAlias", "keyPassword").all { keystoreProperty(it) != null }
+
+val releaseSigningFailure: String = buildString {
+    appendLine("Cannot package a release build: no release signing key.")
+    appendLine()
+    appendLine("This is intentional. A release APK/AAB is NEVER signed with the debug key here,")
+    appendLine("because a debug-signed release installs and runs and then can never be uploaded")
+    appendLine("to Play or updated on any device that already has it.")
+    appendLine()
+    appendLine("Looked for: ${keystorePropertiesFile.absolutePath}")
+    appendLine(
+        when {
+            !keystorePropertiesFile.isFile -> "  → the file does not exist."
+            releaseKeystoreFile == null -> "  → it exists but has no `storeFile=` entry."
+            !releaseKeystoreFile.isFile ->
+                "  → `storeFile` points at ${releaseKeystoreFile.absolutePath}, which is not a file."
+            else -> "  → it is missing one of storePassword, keyAlias, keyPassword."
+        },
+    )
+    appendLine()
+    appendLine("Fix: docs/RELEASE.md §3. Both keystore.properties and *.jks are gitignored;")
+    appendLine("neither must ever be committed.")
+    appendLine()
+    appendLine("R8 and resource shrinking already ran and succeeded — only the signing step is")
+    appendLine("blocked, so `assembleRelease` is still the way to prove the ProGuard rules build.")
 }
 
 android {
@@ -68,6 +144,25 @@ android {
         buildConfig = true
     }
 
+    signingConfigs {
+        // Created ONLY when there is a real key to put in it. An empty `create("release")` that
+        // is then attached to the release build type fails deep inside AGP's signing task with
+        // "storeFile is null", which is a worse message than the one this build produces.
+        if (releaseSigningReady) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = keystoreProperty("storePassword")
+                keyAlias = keystoreProperty("keyAlias")
+                keyPassword = keystoreProperty("keyPassword")
+                // v1 (JAR) signing is not needed at minSdk 26 — v2 has been mandatory-capable
+                // since API 24 — and leaving it on only slows the build and bloats the APK.
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         debug {
             // The emulator's "localhost" is the emulator. 10.0.2.2 is the host loopback, which
@@ -83,8 +178,38 @@ android {
             // exist. The real value comes from the neutral domain in TECH.md §7.2, which is a
             // gate before the first upload.
             buildConfigField("String", "API_BASE_URL", "\"https://api.invalid\"")
-            isMinifyEnabled = false
-            isShrinkResources = false
+
+            // R8. See androidApp/proguard-rules.pro, which is mostly an argument about which
+            // rules are NOT needed and why.
+            //
+            // Shrinking is on this early on purpose. A release build that is only ever assembled
+            // for the first time on upload day is a release build that fails on upload day, and
+            // the failures it produces — a serializer that resolves to nothing, a WorkManager
+            // job that silently never runs — are invisible in debug by construction. Turning it
+            // on now means every future change is checked against it by `assembleRelease`.
+            isMinifyEnabled = true
+
+            // Safe to enable only because nothing in this app resolves a resource by name:
+            // fonts, strings and drawables are all reached through generated `R` ids that both
+            // R8 and the shrinker trace. `shrinkResources` requires `minifyEnabled`; AGP fails
+            // the build if it is set without it, which is the correct coupling.
+            isShrinkResources = true
+
+            proguardFiles(
+                // Ships the platform-wide keeps: native methods, enum values()/valueOf(),
+                // Parcelable CREATOR, @Keep, R$* fields. The `-optimize` variant differs from
+                // plain proguard-android.txt only in flags that R8 ignores, but it is the one
+                // AGP's own templates use and the one every library's rules are written against.
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+
+            // Attached only when a real keystore was found. NOT falling back to
+            // `signingConfigs.getByName("debug")` is the entire point — see the block above the
+            // `android { }` block and the `tasks` block at the end of this file.
+            if (releaseSigningReady) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -241,4 +366,34 @@ dependencies {
     // The per-method process isolation `testOptions.execution` above asks for. `androidTestUtil`
     // is an APK Gradle installs beside the two others; it is not on any compile classpath.
     androidTestUtil(libs.androidx.test.orchestrator)
+}
+
+// ── The release build fails loudly, not silently ─────────────────────────────────────────────
+//
+// With no signing config attached, AGP happily produces `app-release-unsigned.apk` and prints a
+// note nobody reads. That artifact cannot be installed and cannot be uploaded, but it LOOKS like
+// a successful release build — which is how a keystore problem gets discovered on the day of the
+// upload rather than today.
+//
+// So the packaging tasks are made to fail with the message assembled at the top of this file.
+// The failure is hung off packaging and not off configuration on purpose: `assembleRelease` then
+// still runs the whole compile → R8 → resource-shrink pipeline first, so it remains the way to
+// prove the ProGuard rules are correct without owning a keystore. That is exactly what CI and
+// every agent working on this repo needs it to do.
+//
+// `tasks.matching { }.configureEach { }` never realises a task that is not in the graph, so this
+// costs nothing on a debug build, and the `doFirst` closes over one String — configuration-cache
+// clean.
+if (!releaseSigningReady) {
+    val failureMessage = releaseSigningFailure
+    val packagingTasks = setOf(
+        "packageRelease",        // the APK
+        "packageReleaseBundle",  // the AAB — what Play actually takes
+        "signReleaseBundle",
+    )
+    tasks.matching { it.name in packagingTasks }.configureEach {
+        doFirst {
+            throw GradleException(failureMessage)
+        }
+    }
 }

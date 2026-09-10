@@ -1,0 +1,136 @@
+# ============================================================================
+# Instrumentation — the on-device suite, on a real emulator.
+#
+# *** THIS JOB PRINTS NOTHING FOR 8-20 MINUTES. ***
+#
+# That is normal and it is not a hang. `connectedDebugAndroidTest` gives no
+# incremental output: the emulator boots (several minutes, silently), the app
+# and test APKs are installed, the suite runs, and only then does anything
+# appear. Two agents have already been killed by a watchdog that read the
+# silence as a crash. If you are watching this run, wait for the step timeout —
+# do not cancel it at minute six.
+#
+# NOT on push or pull_request, deliberately. It is far too slow to sit in front
+# of every commit, and emulator suites are flaky enough that gating merges on
+# one teaches people to re-run until green, which is worse than no gate. What
+# guards the PR path is `:androidApp:compileDebugAndroidTestKotlin` in ci.yml —
+# these sources must still COMPILE on every change. This workflow is what
+# actually RUNS them, nightly and on demand.
+#
+# What only a device can see (and why this exists): a composition local wired to
+# a no-op action, SQLCipher never opening the database, a "kept" note that is
+# gone after a restart, text that clips at 200% font scale. None of it is
+# observable from the JVM suite.
+#
+# NOT VERIFIED BY EXECUTION. No emulator was started while writing this — the
+# development machine has no AVDs and creating one was out of scope. The API
+# level, image target and boot timeout below are conventional choices, not
+# measured ones. The first nightly run is the experiment.
+# ============================================================================
+name: Instrumentation
+
+on:
+  workflow_dispatch:
+    inputs:
+      api-level:
+        description: >
+          Android API level to run against. 34 is the routine choice; run 26
+          (the project's minSdk) before a release — that is where the SQLCipher
+          UPSERT constraint from libs.versions.toml actually bites.
+        required: false
+        default: '34'
+        type: choice
+        options: ['26', '30', '34', '35']
+  schedule:
+    # 02:30 UTC = 08:00 IST. A scheduled workflow only ever runs on the default
+    # branch, whatever this file says on a feature branch, and GitHub disables
+    # the schedule after 60 days with no repository activity.
+    - cron: '30 2 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  # One emulator run at a time. Two nightly runs overlapping would fight over
+  # nothing in particular, but the minutes are expensive and the logs interleave.
+  group: instrumentation
+  cancel-in-progress: false
+
+jobs:
+  connected:
+    name: connectedDebugAndroidTest (API ${{ inputs.api-level || '34' }})
+    runs-on: ubuntu-24.04
+    # Generous on purpose: 8-20 minutes is the normal band, and a cold SDK
+    # download on a cache miss adds several more. A job that dies at 30 minutes
+    # produces the same output as a job that hangs — none — so give it room.
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+
+      - name: Enable KVM
+        # Without this the emulator falls back to software rendering and the
+        # 8-20 minutes becomes 40+, or the boot times out outright. GitHub's
+        # Linux runners expose /dev/kvm but not to the runner user by default.
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        with:
+          cache-provider: basic
+          # Reads the cache the `gradle` job of ci.yml wrote on main; never
+          # writes, so a nightly run cannot poison the PR path's cache.
+          cache-read-only: true
+
+      - name: Assemble before booting anything
+        # Compile OUTSIDE the emulator step. Inside it, a Kotlin compile error
+        # and an emulator failure look identical in the log, and you have paid
+        # the boot cost to find out which. This step also fails fast and cheap.
+        run: ./gradlew :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
+
+      - name: Run the on-device suite
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ inputs.api-level || '34' }}
+          # google_apis rather than the bare `default` image: it is the variant
+          # published for every API level this project cares about, including 26.
+          target: google_apis
+          # x86_64, not x86. The runner is 64-bit and SQLCipher ships a native
+          # library per ABI; the 32-bit image is the slow, badly-supported path.
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 6G
+          # Animations are the classic source of Compose test flake.
+          disable-animations: true
+          disable-spellchecker: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          # THE step that goes quiet. Everything above this line is observable.
+          script: ./gradlew :androidApp:connectedDebugAndroidTest
+
+      - name: Upload the test report
+        # `always()`, not `failure()`: on a suite this slow the passing report is
+        # worth keeping too — it is the only record of which tests actually ran.
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: instrumentation-report-api-${{ inputs.api-level || '34' }}
+          path: |
+            androidApp/build/reports/androidTests/
+            androidApp/build/outputs/androidTest-results/
+          retention-days: 14
+          if-no-files-found: warn

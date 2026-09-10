@@ -1,0 +1,417 @@
+# Appreciation Vault — Release
+
+**Audience:** the owner, on the day this actually ships. Nobody else can finish it.
+**Companions:** `TECH.md` §7.2 (domains), §7.3 (the package name), §6 (security), §7.0 (free-tier
+gotchas); `RUNBOOK.md` for the day after.
+**Owns:** `androidApp/proguard-rules.pro`, the release half of `androidApp/build.gradle.kts`,
+`androidApp/src/main/AndroidManifest.xml`.
+
+Everything in this document that could be run without the owner's keystore, domain or Play
+account **has been run**, and each section says which commands produced which output. Everything
+that could not is in §1, marked as a gate, with what it costs.
+
+---
+
+## 0. Where this stands
+
+Green, checked on this machine:
+
+| | |
+| --- | --- |
+| R8 + resource shrinking | on for release, and the release APK builds through them |
+| ProGuard rules | written, and audited against R8's own `seeds.txt` — `proguard-rules.pro` §7 |
+| Debug cleartext leaking into release | **structurally impossible** — proven from the packaged APK, §2 |
+| `allowBackup` | `false` in the packaged release manifest, with one documented gap, §2 |
+| Release signing | wired to a `keystore.properties` that is gitignored and absent; the build fails loudly, §3 |
+| A signed AAB | built end to end against a throwaway key, then the key was destroyed, §3.3 |
+
+Blocked on the owner, and only on the owner: **§1**.
+
+---
+
+## 1. The gates. Nothing ships past these
+
+They are listed in the order they bite, not in order of effort. The first two are the ones
+`TECH.md` calls out; the third is calendar time and is the reason to read this now rather than in
+the week you want to launch.
+
+### 1.1 The package name — `com.example.vault` → a real one
+
+Play **rejects** the `com.example` prefix at upload. That is exactly why it is there
+(`TECH.md` §7.3): a placeholder that fails loudly beats one that quietly becomes permanent, and
+`applicationId` is **irreversible after the first upload**.
+
+It cannot be picked now, because it should derive from the neutral domain in §7.2, which is not
+bought yet.
+
+When it is, the rename is a find-and-replace plus two fields, not a refactor:
+
+```sh
+# 1. the two fields that decide it, in androidApp/build.gradle.kts
+#      namespace     = "com.example.vault"
+#      applicationId = "com.example.vault"
+# 2. every package/import across the repo
+grep -rl 'com\.example\.vault' --include='*.kt' --include='*.kts' --include='*.sq' \
+    --include='*.xml' --include='*.pro' --include='*.json' . | wc -l
+# 3. the directories under each source root have to move to match
+```
+
+Two things to know before doing it:
+
+- **`androidApp/proguard-rules.pro` needs no edit.** Every rule in it is written against a
+  library type (`androidx.work.ListenableWorker`) rather than against our package, specifically
+  so the rename cannot break the release build in a way that only shows up at runtime.
+- **The instrumentation suite hardcodes the data directory** in a comment
+  (`/data/data/com.example.vault`) and `testOptions` depends on that directory persisting between
+  test methods. Re-run the on-device suite after the rename, not before.
+
+### 1.2 The privacy-policy URL
+
+Required by Play for every app since 2022-07-20, and it must be a real, publicly reachable URL,
+live before the store listing is submitted. It needs the domain from `TECH.md` §7.2 — which the
+policy URL shares with the API host, and which §7.2 classes as **must never change**, because it
+is baked into builds.
+
+Two things about the content, which are product decisions and not legal boilerplate:
+
+- **`TECH.md` §6 is explicit and it must be obeyed here.** With KMS-held keys the truthful claim
+  is *"we don't read your messages,"* **not** *"we can't."* Only E2EE buys the second sentence,
+  and it is Stage 3. Do not let the policy — or the store listing — say the stronger thing.
+- **Play's Data safety form has to match the policy and the code**, and it is a separate form
+  from the policy. What the app actually does today: no ads, no analytics SDK, no content
+  analytics (`IDEA.md` §6.3), message content never logged (`TECH.md` §6), photos taken through
+  the Photo Picker so no media permission is ever requested. That is an unusually easy form to
+  fill in honestly — fill it in honestly.
+
+### 1.3 The Play account's own testing requirement — 14 days of calendar
+
+Checked against Play Console Help on 2026-09-10:
+
+> "at least 12 testers must be opted in to your closed test when you apply for production access,
+> and they must have been opted in continuously for the preceding 14 days"
+
+Applies to **personal** Play Console accounts **created after 2023-11-13**. Organization accounts
+are not subject to it. `TECH.md` §10 flags this as unconfirmed for this account — **confirm it
+before anything else in this document**, because if it applies:
+
+- it is **two weeks of wall-clock** between "the build is finished" and "anyone can install it
+  from the store", and no amount of engineering shortens it;
+- "testers who opt in, test for fewer than 14 days, and then opt out do not count", and any break
+  in continuous opt-in **resets the 14-day clock** — so recruit 14 or 15 people for 12 slots;
+- `TECH.md` §7.0 has already costed the pilot at **$0/month**, so the constraint is this rule and
+  your time, nothing else.
+
+Two free-tier traps that bite specifically *because* the test runs for 14 days, both from
+`TECH.md` §7.0: a Supabase free project **pauses after 7 days of inactivity** — a quiet weekend
+during a closed test means a tester hits an error — and free projects have **no automated
+backups**. Keep a cron ping alive or go Pro before the test starts, not during it.
+
+### 1.4 The rest of what a release build still points at
+
+Not gates on the *upload*, but the app is not usable without them, and all four are deliberately
+out of scope for the work that produced this document:
+
+| | Today | Needs |
+| --- | --- | --- |
+| `API_BASE_URL` (release) | `https://api.invalid` — RFC 2606, can never resolve | the §7.2 domain |
+| Media storage | — | R2 credentials |
+| Envelope encryption | — | a real KMS (`TECH.md` §6) |
+| Payments | — | Razorpay merchant account (`TECH.md` §3) |
+
+`api.invalid` is the same fail-loud pattern as the package name: a release build wired to the
+wrong host dies at the first request instead of quietly talking to a placeholder that happens to
+exist. It is in `androidApp/build.gradle.kts`, in the `release` build type.
+
+---
+
+## 2. The release/debug boundary, and how to re-check it
+
+### 2.1 Cleartext cannot reach a release build
+
+The emulator needs `http://10.0.2.2:54321` in cleartext, because that is the host loopback where
+the local Supabase stack listens and it terminates no TLS. Production must permit cleartext
+nowhere.
+
+The design is structural rather than careful: `networkSecurityConfig` is declared **only** in
+`src/debug/AndroidManifest.xml`, and the config it points at exists **only** in
+`src/debug/res/xml/`. A source set that is not part of the release variant cannot be merged into
+the release manifest, so this cannot be leaked by forgetting to remove something.
+
+Verified from the packaged artifacts, not from the source:
+
+```sh
+BT=/opt/homebrew/share/android-commandlinetools/build-tools/37.0.0
+$BT/aapt2 dump xmltree --file AndroidManifest.xml \
+    androidApp/build/outputs/apk/release/androidApp-release.apk \
+  | grep -iE 'networkSecurityConfig|allowBackup|usesCleartextTraffic|debuggable'
+```
+
+Release APK prints exactly one line:
+
+```
+A: android:allowBackup(0x01010280)=false
+```
+
+The same command against the debug APK prints three, and the contrast is the whole point:
+
+```
+A: android:debuggable(0x0101000f)=true
+A: android:allowBackup(0x01010280)=false
+A: android:networkSecurityConfig(0x01010527)=@0x7f120001
+```
+
+Re-run this after any manifest change. It takes four seconds and it is the only check that reads
+what actually shipped.
+
+### 2.2 `allowBackup="false"`, and the one thing it does not cover
+
+The reasoning is in the manifest itself, at length. In short: the on-device vault is a SQLCipher
+database whose key is hardware-backed in the Android Keystore and cannot leave the device, so a
+cloud backup of it is a blob nothing anywhere can ever open — worse than useless, because it
+looks like a backup. `TECH.md` §6.3 says the on-device copy is the one an attacker reaches;
+copying it to Drive adds a place to steal it from and buys nothing. Durability (C3) is
+server-side plus export.
+
+**The gap, which is real and is not fixed.** Google's Auto Backup documentation says that for
+apps targeting Android 12+, "on devices from some device manufacturers, specifying
+`android:allowBackup="false"` disables cloud-based backup and restore … but doesn't disable
+device-to-device transfers". This app targets 36. So on some OEM devices a phone-to-phone
+transfer still copies `vault.db` across.
+
+Severity, honestly: low, and it is not data loss. The Keystore key does not transfer, so
+`VaultKeyStore.unseal()` fails on the new device, `VaultDatabaseFactory.driver()` takes its
+`discardExistingDatabase` path, and `SyncSession.start` does a full resync from the server. The
+user lands in the right place. What is left is an unopenable encrypted blob on one extra device,
+with no upside.
+
+**Fix it before the closed test.** Either:
+
+```xml
+<!-- androidApp/src/main/res/xml/data_extraction_rules.xml -->
+<data-extraction-rules>
+    <cloud-backup><exclude domain="root" /></cloud-backup>
+    <device-transfer><exclude domain="root" /></device-transfer>
+</data-extraction-rules>
+```
+
+plus `android:dataExtractionRules="@xml/data_extraction_rules"` on `<application>` — or, better if
+the storage layer is being touched anyway, move `vault.db` and the blob store into
+`getNoBackupFilesDir()`, which the same documentation excludes from **every** transfer mode with
+no XML at all.
+
+---
+
+## 3. The keystore
+
+### 3.1 What the build does today
+
+`androidApp/build.gradle.kts` reads `keystore.properties` — from `androidApp/`, then from the
+repo root. Both that file and `*.jks` are gitignored (`.gitignore` lines 9–10), and neither is
+in this repository.
+
+If the file is missing or incomplete, **no signing config is attached at all**. It specifically
+does *not* fall back to `signingConfigs.getByName("debug")`, which is the common shape and the
+wrong one: a debug-signed release installs, runs, and looks finished, and can then never be
+uploaded to Play nor updated on any device that already has it.
+
+Instead `packageRelease` fails. Actual output, from this machine:
+
+```
+* What went wrong:
+Execution failed for task ':androidApp:packageRelease'.
+> Cannot package a release build: no release signing key.
+
+  This is intentional. A release APK/AAB is NEVER signed with the debug key here,
+  because a debug-signed release installs and runs and then can never be uploaded
+  to Play or updated on any device that already has it.
+
+  Looked for: /Users/…/appreciation-vault/androidApp/keystore.properties
+    → the file does not exist.
+
+  Fix: docs/RELEASE.md §3. Both keystore.properties and *.jks are gitignored;
+  neither must ever be committed.
+
+  R8 and resource shrinking already ran and succeeded — only the signing step is
+  blocked, so `assembleRelease` is still the way to prove the ProGuard rules build.
+```
+
+The failure hangs off **packaging**, not off configuration, on purpose: `assembleRelease` still
+runs compile → R8 → resource shrink → resource optimise → ART profile first. So anyone without a
+keystore — CI, or an agent working on this repo — can still prove the ProGuard rules are correct.
+That is the intended everyday use of the task.
+
+### 3.2 Creating the real one
+
+Once, ever. This key is the app's identity for its whole life.
+
+```sh
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21
+
+"$JAVA_HOME/bin/keytool" -genkeypair -v \
+  -keystore ~/keys/appreciation-vault-upload.jks \
+  -alias upload \
+  -keyalg RSA -keysize 4096 \
+  -validity 10000 \
+  -dname "CN=…, O=…, C=IN"
+```
+
+Then, at `androidApp/keystore.properties` — gitignored, never committed, never pasted into a
+chat or a ticket:
+
+```properties
+storeFile=/Users/you/keys/appreciation-vault-upload.jks
+storePassword=…
+keyAlias=upload
+keyPassword=…
+```
+
+`storeFile` may be absolute (as above) or relative to the repo root. Any of the four missing, or
+a `storeFile` that does not point at a real file, produces the §3.1 failure with a line saying
+which.
+
+**Back it up somewhere that is not this laptop, today.** Enrol in Play App Signing at the first
+upload so this becomes the *upload* key and Google holds the app signing key — that is what makes
+a lost upload key recoverable through support instead of terminal. Without it, losing this file
+means the app can never be updated again, by anyone, ever.
+
+### 3.3 It has been proven to work
+
+Not "should work". A throwaway 2048-bit key with a 1-day validity was generated into the
+scratchpad, pointed at by a temporary `androidApp/keystore.properties`, and:
+
+```sh
+JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew :androidApp:bundleRelease :androidApp:assembleRelease
+# BUILD SUCCESSFUL in 3m 18s
+```
+
+Both artifacts came out signed:
+
+```
+$BT/apksigner verify --print-certs androidApp/build/outputs/apk/release/androidApp-release.apk
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v1 scheme (JAR signing): false          # off on purpose — minSdk 26
+V3.0 Signer: certificate DN: CN=throwaway, …           # NOT the Android debug key
+```
+
+The keystore and the properties file were then deleted, and `assembleRelease` was re-run to
+confirm the §3.1 failure returns. Drop a real keystore in and the same path runs.
+
+---
+
+## 4. Building the artifacts
+
+```sh
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21     # `java` is not on PATH; every Homebrew JDK is keg-only
+
+./gradlew :androidApp:bundleRelease               # the .aab — this is what Play takes
+./gradlew :androidApp:assembleRelease             # the .apk — for sideloading to a tester
+```
+
+New apps must be uploaded as an **App Bundle**; Play has not accepted APKs for new apps since
+August 2021. The APK is for handing to someone directly.
+
+Measured on this machine:
+
+| | |
+| --- | --- |
+| `androidApp-release.apk` | 26.2 MB (debug, unminified: 40.9 MB) |
+| `androidApp-release.aab` | 16 MB |
+
+Most of that is type, not code: four **full variable** faces, deliberately not subset
+(`DESIGN.md` §4.1 — naive subsetting strips GSUB/GPOS and Devanagari then renders the *wrong*
+glyphs rather than missing ones) and deliberately `noCompress`'d. Play's per-device delivery from
+the AAB is what makes this fine; do not "fix" the size by subsetting the fonts.
+
+**Bump `versionCode` before every upload.** It is `1` in `androidApp/build.gradle.kts`, alongside
+`versionName = "0.1.0"`. Play rejects a re-upload of a `versionCode` it has already seen, and
+that rejection arrives after the whole upload.
+
+### 4.1 The deobfuscation map is already inside the bundle
+
+R8 renamed everything, so a raw crash report is unreadable. Two facts, both checked:
+
+- `bundleRelease` embeds the map in the AAB itself, at
+  `BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map` (37.6 MB in the build that
+  was measured). Play picks it up from there — **no manual upload step** for the bundle path.
+- The release build writes **two** standalone maps into
+  `androidApp/build/outputs/mapping/release/`, and they are not interchangeable:
+  `mapping.prt` (4.5 MB, R8's partition-map format — a zip, read with `retrace`) and
+  `mapping.txt` (37.6 MB, the standard plain-text R8 mapping file, header
+  `# compiler: R8` / `# compiler_version: 9.3.16`, expanded from the partition map by AGP's
+  `mergeReleaseComposeMapping`, which is why it lands a few seconds after R8 finishes). If Play
+  Console ever asks for a deobfuscation file to be uploaded by hand, **upload `mapping.txt`** —
+  that is the format the Console accepts; the `.prt` zip is for local `retrace` runs, not for
+  Play. Confirm in **Play Console → App bundle explorer → Downloads** that a deobfuscation file
+  is listed against the upload; if it is not, that is the thing to chase, before the first crash
+  rather than after.
+
+`proguard-rules.pro` §1 keeps `SourceFile` and `LineNumberTable` so line numbers survive, and
+`-renamesourcefileattribute` blanks the file names so the APK does not ship a listing of the
+source tree. That combination is what makes a tester's crash actionable.
+
+---
+
+## 5. The upload, in order
+
+Do §1 first. Everything below assumes the package name is real, the policy URL is live, and the
+account's testing requirement is known.
+
+1. **Play Console → Create app.** Name, default language, app/game, free/paid. **Free is
+   irreversible** — an app published as free can never be made paid. `STRATEGY.md` §3 gates
+   *scheduling a reveal* behind payment, not the app itself, so free is correct here; know that
+   it is one-way.
+2. **Set up → App access.** The vault needs an account. Provide working credentials for a review
+   account, or review bounces.
+3. **Policy → App content**, in this order, because later ones depend on earlier ones:
+   privacy policy URL (§1.2) → ads (none) → content rating questionnaire → target audience
+   (not children) → data safety (§1.2) → news/COVID/financial declarations (all no).
+   No sensitive-permission declaration is needed: the app requests `INTERNET`,
+   `ACCESS_NETWORK_STATE` and `VIBRATE` only. There is no `READ_MEDIA_IMAGES` because photos come
+   through the Photo Picker — which is a product decision (`DESIGN.md` §1.2) that also removes an
+   entire Play declaration form.
+4. **Testing → Closed testing → create a track**, upload the `.aab`, add release notes.
+   Enrol in **Play App Signing** at this first upload (§3.2).
+5. **Add testers.** An email list or a Google Group. Send the opt-in link. Twelve who stay
+   opted in for fourteen unbroken days (§1.3) — recruit more than twelve.
+6. **Wait out the 14 days.** During them: watch the reveal-scheduler heartbeat, not the error
+   rate (`TECH.md` §7.1 — a dead worker produces a perfectly clean error rate), and keep the
+   Supabase project from pausing (§1.3).
+7. **Apply for production access.** A questionnaire about how the test went; a real answer is
+   expected.
+8. **Production → Create release.** Start at a **staged rollout**, not 100%.
+
+## 6. After the first upload
+
+- **Never lose the keystore.** §3.2.
+- **`versionCode` only ever goes up.** §4.
+- **`applicationId` is now permanent.** §1.1 — this is the last moment it was changeable, and it
+  has passed.
+- **Watch the heartbeat, page on `needs_attention`.** `RUNBOOK.md` §2 and §3 are the pages for
+  the two failures that actually matter, and the reveal scheduler is the highest-consequence
+  component in the system (`TECH.md` §7.1).
+- **First real cost line is Supabase Pro at $25/month.** `TECH.md` §7.0 — worth taking as soon as
+  strangers' vaults are on it, rather than waiting to be forced.
+
+---
+
+## 7. The pre-upload checklist
+
+```
+[ ] package renamed off com.example, everywhere            §1.1   OWNER
+[ ] privacy policy live at a stable URL                    §1.2   OWNER
+[ ] API_BASE_URL points at the real host, not api.invalid  §1.4   OWNER
+[ ] Play account testing requirement confirmed             §1.3   OWNER
+[ ] data_extraction_rules.xml, or no-backup dir            §2.2
+[ ] keystore created, backed up off this laptop            §3.2   OWNER
+[ ] versionCode bumped                                     §4
+[ ] release manifest re-checked with aapt2                 §2.1
+[ ] JVM + on-device + worker + SQL suites green
+[ ] a release build installed on a real phone and opened —
+    debug proves nothing about an R8'd build               proguard-rules.pro, header
+```
+
+That last line is not a formality. Everything `proguard-rules.pro` protects — a JNI lookup, a
+class WorkManager instantiates from a string, a serializer resolved by name — is invisible in
+every debug build and in every test on this machine. One cold start of a signed release build on
+a real device is the only check that covers it.

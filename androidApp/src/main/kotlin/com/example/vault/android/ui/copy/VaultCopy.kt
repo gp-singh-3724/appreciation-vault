@@ -18,6 +18,23 @@ import java.util.Locale
  *
  * (`design/Main.dc.html` carries a `"1 of 6"` counter as a canvas placeholder. It is not built.
  * [position] is what ships.)
+ *
+ * ### Why this file did not move when the others did
+ *
+ * `AuthCopy`, `CrisisCopy` and the export screen's words are now in `res/values/strings.xml` and
+ * `res/values-hi/strings.xml`, where `TECH.md` §3.1 wants them. This file has not followed yet,
+ * and the reason is mechanical rather than principled: `stringResource` needs a composition, and
+ * half of what is below — [peopleHaveWritten], [fromPerson], [position], [personState],
+ * [occurredLabel] — is called from plain functions across a dozen files in other areas. Those
+ * call sites have to take a `Context` first.
+ *
+ * The constitution survives that move intact, and the check above is what has to travel with it:
+ * the quantity functions must keep returning **words** from a plural-free resource, never an
+ * Android `<plurals>` fed an `Int`, which is a counter with a grammar rule wrapped round it.
+ *
+ * TODO(i18n) — move these into `res/values` and `res/values-hi` behind a `Context`-taking
+ *  accessor, in the same pass that gives the quantity functions their locale. `DESIGN.md` §4.1
+ *  and `TECH.md` §3.1 both apply; the Hindi needs a native speaker, never machine translation.
  */
 object VaultCopy {
 

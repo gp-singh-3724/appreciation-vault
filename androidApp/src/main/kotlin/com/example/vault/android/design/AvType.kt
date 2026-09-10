@@ -41,7 +41,7 @@ import com.example.vault.shared.design.generated.AvType as Tokens
 
 // ── The faces ────────────────────────────────────────────────────────────────────────────────
 //
-// All four files in res/font are the COMPLETE upstream variable faces, byte-identical in glyph
+// All six files in res/font are the COMPLETE upstream variable faces, byte-identical in glyph
 // coverage to the WOFF2s the web app self-hosts (web/static/fonts/README.md carries the
 // provenance and the exact conversion). They are NOT subset.
 //
@@ -83,23 +83,42 @@ private val NotoSerifDevanagari = FontFamily(
 )
 
 /**
+ * Gurmukhi — Punjabi.
+ *
+ * `NotoSerifGurmukhi[wght].ttf` carries a `wght` axis only; there is no `wdth` to name, which is
+ * why its variation settings look thinner than Devanagari's. 600 is registered from the same file
+ * for the same reason as above: an explicit instance rather than synthetic bold.
+ */
+private val NotoSerifGurmukhi = FontFamily(
+    Font(R.font.noto_serif_gurmukhi_variable, FontWeight.W400, FontStyle.Normal, variationSettings = variable(FontWeight.W400)),
+    Font(R.font.noto_serif_gurmukhi_variable, FontWeight.W600, FontStyle.Normal, variationSettings = variable(FontWeight.W600)),
+)
+
+/** Tamil. `NotoSerifTamil[wdth,wght].ttf` — the `wdth` axis is left at its 100 default. */
+private val NotoSerifTamil = FontFamily(
+    Font(R.font.noto_serif_tamil_variable, FontWeight.W400, FontStyle.Normal, variationSettings = variable(FontWeight.W400)),
+    Font(R.font.noto_serif_tamil_variable, FontWeight.W600, FontStyle.Normal, variationSettings = variable(FontWeight.W600)),
+)
+
+/**
  * Token family → bundled face.
  *
- * **Known gap, and it is the design system's, not this file's.** `DESIGN.md` §4.1 names it:
- * Gurmukhi and Tamil faces are still owed, so a Punjabi or Tamil message falls through to the
- * platform's fallback mid-message — the exact failure that section warns about. Closing it is a
- * new face in `res/font`, a `messageGurmukhi` / `messageTamil` token in `shared/design/type.json`
- * with reconciled vertical metrics, and a branch here. See `androidApp/FONTS.md`.
+ * `DESIGN.md` §4.1's named gap is closed here: all three Indic scripts it requires on day one —
+ * Devanagari, Gurmukhi and Tamil — have a bundled face, so a Punjabi or Tamil message no longer
+ * falls through to the platform's fallback mid-message.
  *
- * Note also what Android cannot do that the web can: `FontFamily` is a weight/style list, not a
+ * Note what Android cannot do that the web can: `FontFamily` is a weight/style list, not a
  * per-script fallback chain, so a Devanagari word inside an otherwise-Latin string does not
  * automatically pick up the bundled Devanagari face. Script selection happens one level up, at
- * the token — the body's `body_lang` chooses `message` or `messageIndic`.
+ * the token — the body's `body_lang` chooses `message`, `messageIndic`, `messageGurmukhi` or
+ * `messageTamil` in `messageToken()`.
  */
 fun avFontFamily(family: AvFontFamily): FontFamily = when (family) {
     AvFontFamily.BODY -> SourceSerif4
     AvFontFamily.UI -> InstrumentSans
     AvFontFamily.DEVANAGARI -> NotoSerifDevanagari
+    AvFontFamily.GURMUKHI -> NotoSerifGurmukhi
+    AvFontFamily.TAMIL -> NotoSerifTamil
 }
 
 // ── Token → TextStyle ────────────────────────────────────────────────────────────────────────
@@ -150,6 +169,8 @@ fun avTextStyle(token: AvTextStyle): TextStyle = TextStyle(
 object AvTypography {
     val message: TextStyle get() = avTextStyle(Tokens.message)
     val messageIndic: TextStyle get() = avTextStyle(Tokens.messageIndic)
+    val messageGurmukhi: TextStyle get() = avTextStyle(Tokens.messageGurmukhi)
+    val messageTamil: TextStyle get() = avTextStyle(Tokens.messageTamil)
     val title: TextStyle get() = avTextStyle(Tokens.title)
     val prose: TextStyle get() = avTextStyle(Tokens.prose)
     val proseInput: TextStyle get() = avTextStyle(Tokens.proseInput)

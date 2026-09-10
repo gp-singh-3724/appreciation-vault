@@ -4,11 +4,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import com.example.vault.R
 import com.example.vault.android.ui.support.Gap
 import com.example.vault.android.ui.support.VaultScreen
 import com.example.vault.android.ui.support.VaultText
@@ -225,13 +228,20 @@ private fun CodeStep(state: SignInState, actions: SignInActions) {
  * [AuthFailure.Rejected] deliberately does **not** render its status. A number on this screen
  * tells the owner nothing and reads as an error code at the moment they most need plain language;
  * the status is in the log, where it is useful.
+ *
+ * `@Composable` only because the words live in `res/values/strings.xml` now, and [stringResource]
+ * needs a composition to read the right locale's copy out of. A person who cannot get in is
+ * exactly who should not be handed an English sentence under a Hindi headline. Nothing about the
+ * mapping is stateful — hence `@ReadOnlyComposable`.
  */
+@Composable
+@ReadOnlyComposable
 internal fun AuthFailure.sentence(): String = when (this) {
-    AuthFailure.Offline -> AuthCopy.ERROR_OFFLINE
-    AuthFailure.BadCode -> AuthCopy.ERROR_BAD_CODE
-    AuthFailure.NoGoogleAccount -> AuthCopy.ERROR_NO_GOOGLE
-    is AuthFailure.NotConfigured -> AuthCopy.ERROR_NOT_CONFIGURED
+    AuthFailure.Offline -> stringResource(R.string.auth_error_offline)
+    AuthFailure.BadCode -> stringResource(R.string.auth_error_bad_code)
+    AuthFailure.NoGoogleAccount -> stringResource(R.string.auth_error_no_google)
+    is AuthFailure.NotConfigured -> stringResource(R.string.auth_error_not_configured)
     AuthFailure.Cancelled -> ""
-    is AuthFailure.Rejected -> AuthCopy.ERROR_UNKNOWN
-    AuthFailure.Unknown -> AuthCopy.ERROR_UNKNOWN
+    is AuthFailure.Rejected -> stringResource(R.string.auth_error_unknown)
+    AuthFailure.Unknown -> stringResource(R.string.auth_error_unknown)
 }

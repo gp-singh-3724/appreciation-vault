@@ -1,22 +1,38 @@
 {
   "$authored": "Reading is the product, so this ramp carries more weight than the colour system (DESIGN.md §4).",
-  "$lineHeight": "MULTIPLIER, always. Never a fixed dp or px — a fixed line box clips Devanagari and Gurmukhi, whose ascenders and descenders are taller than Latin's. The generator refuses to emit a unit here.",
+  "$lineHeight": "MULTIPLIER, always. Never a fixed dp or px — a fixed line box clips Devanagari, Gurmukhi and Tamil, whose ascenders and descenders are taller than Latin's — Tamil's deepest glyph reaches -443/1000em. The generator refuses to emit a unit here.",
   "$scaling": "sizeSp / sizeRem are the 100% values. Every surface is content-sized, so 200% text scaling grows the card rather than clipping it (DESIGN.md §11).",
 
   "families": {
     "body": {
       "name": "Source Serif 4",
-      "stack": ["Source Serif 4", "Georgia", "serif"],
+      "stack": [
+        "Source Serif 4",
+        "Noto Serif Devanagari",
+        "Noto Serif Gurmukhi",
+        "Noto Serif Tamil",
+        "Georgia",
+        "serif"
+      ],
       "weights": [400, 600],
       "scripts": ["latin"],
-      "$use": "message bodies and prose — it reads as a letter rather than an interface"
+      "$use": "message bodies and prose — it reads as a letter rather than an interface",
+      "$stack": "The three Indic faces sit on this stack, not just on the per-script families below, because every message surface on web sets font-family to --av-type-message-family, which resolves here. Without them a Punjabi or Tamil message body falls through Source Serif 4's unicode-range and Georgia's empty Gurmukhi/Tamil coverage to the platform serif — the mid-message system-font fallback DESIGN.md §4.1 calls a day-one failure. `scripts` stays [\"latin\"] because it describes the face this family is NAMED for, not the fallback chain; a whole Indic message still picks its own family below."
     },
     "ui": {
       "name": "Instrument Sans",
-      "stack": ["Instrument Sans", "system-ui", "sans-serif"],
+      "stack": [
+        "Instrument Sans",
+        "Noto Serif Devanagari",
+        "Noto Serif Gurmukhi",
+        "Noto Serif Tamil",
+        "system-ui",
+        "sans-serif"
+      ],
       "weights": [400, 500],
       "scripts": ["latin"],
-      "$use": "names, dates, navigation. Used sparingly."
+      "$use": "names, dates, navigation. Used sparingly.",
+      "$stack": "A contributor's NAME is UI type and is as likely to be Punjabi or Tamil as the message is. Serif faces on a sans stack is deliberate: there is no Noto Sans in the bundle, and one correct face beats a correct genre in a tofu."
     },
     "devanagari": {
       "name": "Noto Serif Devanagari",
@@ -24,14 +40,30 @@
       "weights": [400],
       "scripts": ["devanagari"],
       "$use": "Hindi and Marathi message bodies. Ship the full face — naive subsetting strips GSUB/GPOS and destroys shaping (DESIGN.md §4.1)."
+    },
+    "gurmukhi": {
+      "name": "Noto Serif Gurmukhi",
+      "stack": ["Noto Serif Gurmukhi", "Source Serif 4", "serif"],
+      "weights": [400],
+      "scripts": ["gurmukhi"],
+      "$use": "Punjabi message bodies. Full face, wght 100–900, no wdth axis — do not subset (DESIGN.md §4.1)."
+    },
+    "tamil": {
+      "name": "Noto Serif Tamil",
+      "stack": ["Noto Serif Tamil", "Source Serif 4", "serif"],
+      "weights": [400],
+      "scripts": ["tamil"],
+      "$use": "Tamil message bodies. Full face, wght 100–900 + wdth 62.5–100 — do not subset (DESIGN.md §4.1)."
     }
   },
 
-  "$gap": "DESIGN.md §4.1 known gap, still open: Gurmukhi and Tamil faces are absent, along with the vertical-metric reconciliation that stops a mixed-script message jumping between lines. Adding a family here without shipping the face would hide the gap, so it is named instead.",
+  "$gap": "DESIGN.md §4.1's named FACE gap is CLOSED: Devanagari, Gurmukhi and Tamil faces all ship; every @font-face shares one ascent/descent box (web/src/lib/styles/fonts.css) so a mixed-script line does not jump; and all three now sit on the `body` and `ui` stacks above, so a pa/ta run reaches its own face on web through the unicode-range load switch whatever surface it lands on. Still open, and named plainly rather than rounded off: (1) on WEB the per-script SIZE and LEADING do not route — the generator emits --av-type-message-gurmukhi-* and --av-type-message-tamil-*, but the components that pick a message token still branch on Devanagari alone, so a pa/ta message body gets the right face at Latin's 19px/1.56 rather than 18.5/1.64 or 18/1.78. That is legible and does not clip (1.56 clears both the 1.426em content box and Tamil's 0.053em overhang), but it is not the authored size. Android routes all three correctly. (2) `size-adjust` is unset, so the optical size match between scripts is unverified — the x-heights differ (Source Serif 4 475, Gurmukhi 536, Tamil 554, Devanagari 623) and the three Indic roles below compensate with size rather than with a computed ratio. That needs a visual check against real text, not arithmetic.",
 
   "roles": {
     "message":      { "family": "body",       "sizeSp": 19,   "lineHeight": 1.56, "weight": 400, "trackingEm": 0,     "$use": "the payload. The screen is the page." },
     "messageIndic": { "family": "devanagari", "sizeSp": 18,   "lineHeight": 1.72, "weight": 400, "trackingEm": 0,     "$use": "same role, taller line box, one step smaller so the optical size matches" },
+    "messageGurmukhi": { "family": "gurmukhi", "sizeSp": 18.5, "lineHeight": 1.64, "weight": 400, "trackingEm": 0,   "$use": "Punjabi. Authored against Noto Serif Gurmukhi's own metrics, NOT derived from `message`: its ink runs +947/-306 per em (1.253em) and its x-height is 536 against Source Serif 4's 475, so it drops half a step from 19 and takes 0.387em of leading — more than Latin's 0.236em, less than Devanagari's 0.399em, because Gurmukhi stacks fewer marks than Devanagari but sits taller than Latin." },
+    "messageTamil":    { "family": "tamil",    "sizeSp": 18,   "lineHeight": 1.78, "weight": 400, "trackingEm": 0,   "$use": "Tamil. The deepest and tallest of the four: ink runs +953/-443 per em (1.396em), and -443 is 0.053em below the shared descent box, so the multiplier has to leave at least that much half-leading or the loops of ஆ/ஜ clip. 1.78 leaves 0.177em. Cap height 829 against Source Serif 4's 670 is why it drops a full step to 18." },
     "title":        { "family": "body",       "sizeSp": 18,   "lineHeight": 1.45, "weight": 600, "trackingEm": 0,     "$use": "'These are yours now.'" },
     "prose":        { "family": "body",       "sizeSp": 17,   "lineHeight": 1.60, "weight": 400, "trackingEm": 0,     "$use": "the sealed-state line, guidance copy" },
     "proseInput":   { "family": "body",       "sizeSp": 16,   "lineHeight": 1.55, "weight": 400, "trackingEm": 0,     "$use": "what the contributor is typing — same face as what the recipient will read" },

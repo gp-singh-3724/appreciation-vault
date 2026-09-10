@@ -1,5 +1,9 @@
 package com.example.vault
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -36,9 +40,23 @@ class NoBareCountAnywhereTest {
         val violations = mutableListOf<String>()
 
         compose.eachSurface { surface ->
-            for (node in compose.everyNode()) {
+            val nodes = compose.everyNode()
+            // Where the owner types. Collected first, because whether a numeral is a score
+            // depends on what is drawing it — see `offenceIn`'s `typedInto`.
+            val inputs: List<Rect> = nodes.filter { it.isTextInput() }.map { it.boundsInWindow }
+
+            for (node in nodes) {
+                // Overlapping, not contained. A `BasicTextField`'s placeholder is a sibling drawn
+                // *behind* the field rather than a child of it (`AuthPrimitives.QuietTextField`),
+                // so the two are two boxes in the same place — and at 200% a hint that wraps is
+                // taller than the single-line field it sits on, which containment would stop
+                // recognising. Both of this app's fields fill the width of their screen and put
+                // their label and hint outside the box (`QuietTextField`, `ComposeItemScreen
+                // .VaultField`), so nothing unrelated shares the rectangle.
+                val typedInto = node.isTextInput() ||
+                    inputs.any { it.overlaps(node.boundsInWindow) }
                 for (spoken in node.spokenAndPrinted()) {
-                    val offence = offenceIn(spoken) ?: continue
+                    val offence = offenceIn(spoken, typedInto) ?: continue
                     violations += "${surface.name}: $offence in \"$spoken\""
                 }
             }
@@ -59,7 +77,7 @@ class NoBareCountAnywhereTest {
  * Deliberately narrow. The rule is *"no counters, streaks or badges"*, not "no digits" — this
  * product prints dates and telephone numbers, and both are facts rather than scores. So:
  *
- * - **a bare numeral is a count**, with one carve-out below;
+ * - **a bare numeral is a count**, with two carve-outs below;
  * - **"three of seventeen" is fine and "3 of 17" is not** — `VaultCopy.position` spells the
  *   reader's place out in words precisely so TalkBack never announces an ordinal pair, and a
  *   numeric one appearing anywhere means something bypassed it;
@@ -67,12 +85,23 @@ class NoBareCountAnywhereTest {
  * - **the vocabulary itself** — streak, badge, unread, unseen — has no honest use in this
  *   product. A red dot is drawn, not written, so what is checkable in a semantics tree is the
  *   word a screen reader would say for one.
+ *
+ * @param typedInto whether this string is being drawn on a text input: the field's own value, or
+ *   the hint sitting behind it. A digit there is not the app scoring anything — it is what the
+ *   owner is typing, or the shape of what to type. The sign-in code field is the case that
+ *   exists: it takes six digits, `strings.xml` hints them as "000000", and `AuthScreen` filters
+ *   the value down to digits on the way in, so both the hint and the value are bare numerals by
+ *   design. This is decided structurally — by what is drawing the string, from the semantics
+ *   tree — and not by making [BARE_NUMERAL] kinder or by listing "000000" somewhere: a bare "6"
+ *   an inch below the field is still a count, and so is every count on every other screen. It
+ *   suppresses **only** the bare-numeral arm. "3 of 6" typed into a field is still a numeric
+ *   position, "6 unread" is still a quantified noun, and "streak" is still "streak".
  */
-private fun offenceIn(spoken: String): String? {
+private fun offenceIn(spoken: String, typedInto: Boolean = false): String? {
     val text = spoken.trim()
     if (text.isEmpty()) return null
 
-    if (BARE_NUMERAL.matches(text) && !isDate(text)) return "a bare count"
+    if (BARE_NUMERAL.matches(text) && !isDate(text) && !typedInto) return "a bare count"
     if (NUMERIC_POSITION.containsMatchIn(text)) return "a numeric position (VaultCopy.position)"
     if (QUANTIFIED.containsMatchIn(text)) return "a quantified noun"
     FORBIDDEN_WORDS.firstOrNull { text.contains(it, ignoreCase = true) }
@@ -102,7 +131,7 @@ private val QUANTIFIED = Regex(
 private val FORBIDDEN_WORDS = listOf("streak", "unread", "unseen", "badge")
 
 /**
- * The one carve-out: a **year**.
+ * The first carve-out: a **year**.
  *
  * `FEATURES.md` §3 keeps `event_date` separate from `created_at` — *"a moment I still think
  * about" has a when* — and `VaultCopy.occurredLabel` prints exactly the year when that is all the
@@ -112,3 +141,13 @@ private val FORBIDDEN_WORDS = listOf("streak", "unread", "unseen", "badge")
  */
 private fun isDate(text: String): Boolean =
     text.length == 4 && text.toIntOrNull()?.let { it in 1900..2999 } == true
+
+/**
+ * Somewhere the owner types — the second carve-out's anchor.
+ *
+ * [SemanticsActions.SetText] rather than [androidx.compose.ui.semantics.SemanticsProperties
+ * .EditableText], because the field advertises the action whether or not it currently holds a
+ * value, and the empty field is exactly the state whose hint has to be recognised.
+ */
+private fun SemanticsNode.isTextInput(): Boolean =
+    config.getOrNull(SemanticsActions.SetText) != null

@@ -1,0 +1,414 @@
+# ============================================================================
+# CI — the gate that re-verifies what is currently only green on one laptop.
+#
+# Five independent jobs, one concern each, all running in parallel:
+#
+#   gradle      shared KMP module + design-token gates + Android unit tests +
+#               the debug APK, and proof that the instrumentation sources still
+#               COMPILE (they are executed by instrumentation.yml, not here).
+#   web         the contributor flow: svelte-check over the whole tree.
+#   worker      the scheduled-jobs worker: tsc + vitest.
+#   database    a real local Supabase stack, migrations applied, SQL suite run.
+#   generated   committed generated artefacts must be reproducible from source.
+#
+# and one aggregating `ci` job that is the single status to protect a branch on.
+#
+# EVERY ACTION IS PINNED TO A COMMIT SHA with the human-readable tag in a
+# trailing comment. A tag is mutable; a SHA is not. Bump both together.
+#
+# NOT VERIFIED BY EXECUTION. This file was written against a repository with no
+# git remote, so no run of it exists. Every command it invokes is one the
+# Makefile already runs locally; the wiring around them is unproven until the
+# first push. docs/CI.md §5 lists exactly what is assumption and what is fact.
+# ============================================================================
+name: CI
+
+on:
+  # Both triggers, deliberately. A branch that has an open PR is therefore built
+  # twice — once for the push, once for the PR. The alternative (restricting
+  # push to `branches: [main]`) means a branch with no PR yet is never built at
+  # all, which is the worse failure for a repo where work lands via long-lived
+  # milestone branches. If the duplicate minutes ever matter, that one-line
+  # change is the fix.
+  push:
+  pull_request:
+
+# Read-only. Nothing in this workflow publishes, comments, or pushes.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Superseded pushes to a branch are pointless; a run against the merge base of
+  # an open PR is not, so only cancel the branch-push flavour.
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+env:
+  # Pinned to the CLI that produced the committed types. `supabase gen types`
+  # output is CLI-version-dependent: a newer CLI reformats the file and the
+  # drift check in the `generated` job fails for a reason that has nothing to do
+  # with the schema. Bump this and regenerate in the same commit, never apart.
+  SUPABASE_CLI_VERSION: 2.117.0
+
+jobs:
+  # ──────────────────────────────────────────────────────────────────────────
+  gradle:
+    name: gradle (shared, tokens, android)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate the Gradle wrapper
+        # gradlew is an executable jar committed to the repo. This checks it
+        # against Gradle's published checksums, which is the only thing standing
+        # between a poisoned wrapper and arbitrary code execution on the runner.
+        uses: gradle/actions/wrapper-validation@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          # 21, not 25/26. AGP 9.3.1 does not support a newer JDK, which is the
+          # whole reason the Makefile exports JAVA_HOME instead of trusting PATH.
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        with:
+          # 'basic' is the open-source GitHub Actions cache backend. The default
+          # ('enhanced') routes build state through a third-party commercial
+          # service, which is not a dependency this project is taking on.
+          cache-provider: basic
+          # Only the default branch writes the cache; branches read it. Stops a
+          # broken feature branch from poisoning everyone else's cache.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Build and test
+        # NOTE ON checkTokens. Run in the same invocation as :shared:build, the
+        # STALENESS half of this gate is tautological: :shared:*compile* depends
+        # on generateTokens, generateTokens is ordered before checkTokens, so the
+        # committed outputs are rewritten before they are compared. Verified from
+        # the task graph (`./gradlew checkTokens :shared:build --dry-run`).
+        # It still enforces its other three gates here — light/dark key parity,
+        # colour maths in the generator, WCAG AA — and the `generated` job below
+        # runs it ALONE, where staleness is real. Do not delete it from either.
+        run: >
+          ./gradlew
+          checkTokens
+          :shared:build
+          :shared:allTests
+          :androidApp:testDebugUnitTest
+          :androidApp:assembleDebug
+
+      - name: Compile the on-device tests
+        # Compilation only. connectedDebugAndroidTest lives in instrumentation.yml
+        # because it needs an emulator and 8-20 minutes. This step is what stops
+        # the instrumentation sources rotting silently between nightly runs — a
+        # refactor that breaks them is caught on the PR that causes it.
+        run: ./gradlew :androidApp:compileDebugAndroidTestKotlin
+
+      - name: Upload test reports
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: gradle-reports
+          path: |
+            shared/build/reports/
+            androidApp/build/reports/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # ──────────────────────────────────────────────────────────────────────────
+  web:
+    name: web (svelte-check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # From web/.node-version (24), NOT 'latest'. package.json pins
+          # "node": ">=24.0.0 <27.0.0"; node 26 is on the dev machine and is
+          # deliberately not what CI runs.
+          node-version-file: web/.node-version
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        # `npm ci`, never `npm install` — it installs the lockfile exactly and
+        # fails if package.json and the lockfile disagree.
+        run: npm ci
+
+      - name: Check
+        # Compiles the inlang messages, syncs SvelteKit's generated types, then
+        # type-checks. i18n:compile is part of `check` in package.json, so a
+        # missing Hindi string is a CI failure, not a runtime blank.
+        run: npm run check
+
+  # ──────────────────────────────────────────────────────────────────────────
+  worker:
+    name: worker (tsc, vitest)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # The root .node-version (24). worker/ has none of its own.
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Test
+        # Plain node vitest — the suite runs against in-memory fakes (see
+        # worker/test/fakes.ts), so there is no Docker, no Supabase and no
+        # network on this path. It includes the log-scrubbing tests that enforce
+        # TECH.md §6 "no message content in logs, ever".
+        run: npx vitest run
+
+  # ──────────────────────────────────────────────────────────────────────────
+  database:
+    name: database (supabase + SQL suite)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        # supabase/setup-cli installs the CLI through npm and needs node >= 20.
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+
+      - name: Set up the Supabase CLI
+        uses: supabase/setup-cli@46f7f98c7f948ad727d22c1e67fab04c223a0520 # v3.0.0
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+
+      - name: Start the stack
+        # `supabase start` on a fresh runner creates the database, applies every
+        # migration in supabase/migrations, and loads seed.sql — which is why no
+        # `supabase db reset` follows. Locally you DO need the reset (make
+        # db-test does one), because a long-lived stack carries the mutations the
+        # previous test run left behind.
+        #
+        # config.toml already disables realtime, storage and analytics, so this
+        # brings up postgres + auth + rest + studio and nothing heavier.
+        run: supabase start
+
+      - name: Report what came up
+        run: supabase status
+
+      - name: Run the SQL suite
+        # Files under supabase/tests whose name starts with `_` are helpers, not
+        # tests. _shim.sql in particular fakes schema auth for a bare PostgreSQL
+        # cluster with no Docker; against the real stack, which OWNS schema auth,
+        # it fails. Never widen this glob to *.sql.
+        #
+        # The output is captured to a file rather than piped into sed: in a
+        # pipeline the shell reports sed's status, and a failing assertion would
+        # exit 0 with the harness reporting success. supabase/tests/run.sh has
+        # the same comment for the same reason.
+        run: |
+          set -euo pipefail
+
+          command -v psql >/dev/null 2>&1 || {
+            echo "::group::installing postgresql-client"
+            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+            echo "::endgroup::"
+          }
+
+          db_url="$(supabase status -o env \
+            | sed -n 's/^DB_URL="\{0,1\}\(.*\)/\1/p' | sed 's/"$//' | head -n1)"
+          [ -n "$db_url" ] || { echo "supabase status reported no DB_URL"; exit 1; }
+
+          failed=0
+          ran=0
+          for f in supabase/tests/*.sql; do
+            case "$(basename "$f")" in _*) continue ;; esac
+            ran=$((ran + 1))
+            echo "--- $f"
+            set +e
+            psql "$db_url" -v ON_ERROR_STOP=1 -q -f "$f" >/tmp/sql.out 2>&1
+            status=$?
+            set -e
+            sed 's|^psql:[^ ]*: NOTICE:  ||; s|^psql:[^ ]*: ERROR:  |FAILED: |' /tmp/sql.out
+            [ "$status" -eq 0 ] || failed=$((failed + 1))
+          done
+
+          # A glob that matched nothing would otherwise pass silently, which is
+          # the exact failure mode this whole workflow exists to prevent.
+          [ "$ran" -gt 0 ] || { echo "no SQL test files matched"; exit 1; }
+
+          echo
+          if [ "$failed" -ne 0 ]; then
+            echo "$failed of $ran SQL test file(s) FAILED"
+            exit 1
+          fi
+          echo "all $ran SQL test file(s) passed"
+
+      - name: Stop the stack
+        if: ${{ always() }}
+        run: supabase stop --no-backup || true
+
+  # ──────────────────────────────────────────────────────────────────────────
+  generated:
+    # Item 3 of the brief, and the job with the most history behind it: drift
+    # between the two committed copies of database.types.ts has already caused
+    # one real bug. Three committed artefacts are generator OUTPUT and none of
+    # them is checked by a compiler:
+    #
+    #   shared/.../design/generated/Tokens.kt   ┐ from shared/design/*.json
+    #   web/src/lib/styles/tokens.generated.css ┘
+    #   web/src/lib/db/database.types.ts        ┐ from supabase/migrations/**
+    #   worker/src/db/database.types.ts         │ (byte-identical to each other)
+    #   supabase/generated/enums.json           ┘
+    #
+    # Stale means: the committed file is not what the generator produces from
+    # today's sources. A stale file compiles perfectly and is wrong.
+    name: generated (no stale artefacts)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # ── the free check first, so the cheapest failure is the fastest ──────
+      - name: The two copies of database.types.ts must be byte-identical
+        # Not "equivalent" — identical. The worker and the contributor web app
+        # have to agree about the shape of the database; one generated artefact
+        # copied to both is what makes a disagreement a compile error instead of
+        # a 404 on someone's birthday.
+        run: |
+          set -euo pipefail
+          cmp web/src/lib/db/database.types.ts worker/src/db/database.types.ts
+          for f in web/src/lib/db/database.types.ts worker/src/db/database.types.ts; do
+            head -n1 "$f" | grep -q 'GENERATED by tools/gen-types.sh' \
+              || { echo "$f lost its generated-by header — was it hand-edited?"; exit 1; }
+          done
+          echo "both copies identical: $(wc -c < web/src/lib/db/database.types.ts) bytes"
+
+      # ── tokens: Kotlin + CSS from shared/design/*.json ────────────────────
+      - name: Set up JDK 21
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        with:
+          cache-provider: basic
+          # Never writes: the `gradle` job owns the cache for this commit.
+          cache-read-only: true
+
+      - name: Design tokens are not stale
+        # checkTokens ALONE. That matters: generateTokens is not in this task
+        # graph, so nothing regenerates the committed files before they are
+        # compared and the staleness gate is real here in a way it is not in the
+        # `gradle` job. It re-emits both files in memory and compares them
+        # newline-normalised.
+        run: ./gradlew checkTokens
+
+      - name: ...and regenerating them changes nothing
+        # Belt and braces, from the other direction: actually write the files and
+        # ask git whether anything moved. Catches a generator whose own
+        # comparison is weaker than byte equality.
+        run: |
+          set -euo pipefail
+          ./gradlew generateTokens
+          git diff --exit-code -- \
+            shared/src/commonMain/kotlin/com/example/vault/shared/design/generated/Tokens.kt \
+            web/src/lib/styles/tokens.generated.css \
+            || { echo "::error::tokens are stale — run 'make tokens' and commit the result"; exit 1; }
+
+      # ── types: TypeScript + enums.json from supabase/migrations/** ────────
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # tools/_common.sh uses node (not jq) to validate the enums JSON.
+          node-version-file: .node-version
+
+      - name: Set up the Supabase CLI
+        uses: supabase/setup-cli@46f7f98c7f948ad727d22c1e67fab04c223a0520 # v3.0.0
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+
+      - name: Start the stack
+        # Regenerating types needs a live database to introspect. `--local` in
+        # gen-types.sh pins it to THIS stack — the one built from the migrations
+        # in this commit — and never to a deployed project.
+        run: supabase start
+
+      - name: Generated types are not stale
+        run: |
+          set -euo pipefail
+          tools/gen-types.sh
+          git diff --exit-code -- \
+            web/src/lib/db/database.types.ts \
+            worker/src/db/database.types.ts \
+            supabase/generated/enums.json \
+            || {
+              echo "::error::generated types are stale — run 'make types' and commit the result"
+              exit 1
+            }
+
+      - name: Show the drift
+        # Only reached when a diff step above failed. The diff is what tells the
+        # author whether they forgot to regenerate or the generator changed.
+        if: ${{ failure() }}
+        run: git --no-pager diff --stat && git --no-pager diff | head -n 400
+
+      - name: Stop the stack
+        if: ${{ always() }}
+        run: supabase stop --no-backup || true
+
+  # ──────────────────────────────────────────────────────────────────────────
+  ci:
+    # One required status check to protect `main` on, instead of five that have
+    # to be re-selected every time a job is added or renamed.
+    name: ci
+    runs-on: ubuntu-24.04
+    needs: [gradle, web, worker, database, generated]
+    # Runs even when a dependency failed, so it can report WHICH one.
+    if: ${{ always() }}
+    timeout-minutes: 5
+    steps:
+      - name: Verdict
+        run: |
+          set -euo pipefail
+          cat <<'EOF'
+          gradle    ${{ needs.gradle.result }}
+          web       ${{ needs.web.result }}
+          worker    ${{ needs.worker.result }}
+          database  ${{ needs.database.result }}
+          generated ${{ needs.generated.result }}
+          EOF
+          # `contains` over the joined results: a skipped or cancelled job is a
+          # failure of this gate too. Only all-success passes.
+          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "true" ]; then
+            echo "::error::CI is not green"
+            exit 1
+          fi
+          echo "all green"

@@ -1,6 +1,127 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  ██  DRAFTED HINDI — NOT REVIEWED BY A NATIVE SPEAKER. NOT RELEASE-READY.  ██
+
+  Every string below except the crisis block was drafted by a non-native writer and needs a
+  native Hindi speaker to read it end to end before this ships to anyone. DESIGN.md §4.1 requires
+  real translation rather than machine translation, and TECH.md §3.1 puts i18n on day one — the
+  honest state of that is "drafted, waiting on a review", and saying so here is the point. Hindi
+  that claims to be final is worse than Hindi that says it is drafted.
+
+  Two things for the reviewer to look at first:
+
+  1. **Register.** Polite imperative throughout — कीजिए, रखिए, भेजिए, आज़माइए — and never the
+     करो/करें mix. The one exception is the crisis block, which was written earlier and uses करें
+     (also polite); it is reproduced verbatim below rather than harmonised, because changing the
+     wording of that screen is a duty-of-care decision and not a tidying one.
+
+  2. **Gender agreement — the standing rule (PROMPTS.md §6.1).**
+     Hindi verbs agree with gender, and this product deliberately stores no gender for anybody.
+     So every sentence here is restructured so the verb agrees with an **inanimate noun** rather
+     than with the reader: "आपका वॉल्ट … काम करता है" agrees with वॉल्ट, "एक दूसरी कॉपी बन जाती है"
+     agrees with कॉपी, "बातें लिखी जा रही हैं" agrees with बातें. The result is grammatical for any
+     recipient, with no gender field and no per-gender variants.
+
+     Two places worth checking specifically, because they are where the rule is doing the most
+     work and a fluent-sounding "correction" would break it:
+       · auth_recovery_link — the English is first-person ("I cannot get in"), which in Hindi
+         would force रहा/रही. It is rewritten as "अंदर जाने का रास्ता नहीं मिल रहा", agreeing with
+         रास्ता.
+       · auth_recovery_lost_body — "a person will read it" is "कोई इंसान पढ़ेगा". इंसान is
+         grammatically masculine whoever answers, so the verb is fixed and no one is being
+         assumed. हम लेते हैं refers to us, not to the reader.
+
+     If a rewording is needed, keep the agreement on the object. Do not add a gender field.
+
+  Punjabi and Tamil are absent on purpose — see res/xml/locales_config.xml and androidApp/FONTS.md.
+-->
 <resources>
     <!-- "Vault" — the launcher label. Reviewed by a Hindi speaker before the pilot; this is a
          placeholder translation and is marked as one rather than shipped silently. -->
     <string name="app_name">वॉल्ट</string>
+
+    <!-- ══ साइन इन और वापस अंदर पहुँचना ═════════════════════════════════════════════════════════
+         Reviewer: the English never says what NOT signing in costs, only what signing in adds,
+         and it never manufactures urgency. Keep both. -->
+    <string name="auth_eyebrow">आपका वॉल्ट</string>
+    <string name="auth_headline">इस वॉल्ट को एक से ज़्यादा जगह रखने के लिए साइन इन कीजिए।</string>
+    <string name="auth_body">आपका वॉल्ट इस फ़ोन पर बिना किसी खाते के भी काम करता है। साइन इन करने से एक दूसरी कॉपी बन जाती है, जो फ़ोन खो जाने पर भी बची रहती है।</string>
+
+    <string name="auth_google">Google से आगे बढ़िए</string>
+    <string name="auth_email">ईमेल पते का इस्तेमाल कीजिए</string>
+
+    <string name="auth_email_prompt">कोड कहाँ भेजा जाए?</string>
+    <string name="auth_email_send">मुझे कोड भेजिए</string>
+
+    <string name="auth_code_prompt">कोड भेज दिया गया है। यह छह अंकों का है।</string>
+    <string name="auth_code_submit">आगे बढ़िए</string>
+    <string name="auth_code_resend">एक और भेजिए</string>
+
+    <string name="auth_skip">अभी नहीं</string>
+    <!-- First-person in English; agreed with रास्ता here so it carries no gender. -->
+    <string name="auth_recovery_link">अंदर जाने का रास्ता नहीं मिल रहा</string>
+
+    <string name="auth_recovery_reassurance">कुछ भी मिटाया नहीं गया है। वॉल्ट हटाए नहीं जाते, और आपके लिए लिखी गई बातें आपके लिए ही लिखी रहती हैं।</string>
+
+    <string name="auth_recovery_email_title">जो ईमेल पता इस्तेमाल किया था, उसे आज़माइए</string>
+    <string name="auth_recovery_email_body">कोड उसी पते पर जाता है, फ़ोन पर नहीं। उसे लैपटॉप पर पढ़कर यहाँ टाइप किया जा सकता है।</string>
+
+    <string name="auth_recovery_google_title">जो Google खाता इस्तेमाल किया था, उसे आज़माइए</string>
+    <string name="auth_recovery_google_body">अगर पहले Google से साइन इन किया गया था, तो वह उसी समय का खाता होगा — ज़रूरी नहीं कि वही जो यह फ़ोन अब इस्तेमाल करता है।</string>
+
+    <string name="auth_recovery_export_title">पहले एक कॉपी रख लीजिए</string>
+    <string name="auth_recovery_export_body">इस फ़ोन पर जो कुछ भी अभी मौजूद है, उसे बिना कहीं साइन इन किए अभी किसी और जगह सहेजा जा सकता है। कुछ और आज़माने से पहले यही कीजिए।</string>
+
+    <string name="auth_recovery_lost_title">पता ही नहीं रहा</string>
+    <string name="auth_recovery_lost_body">यही एक हालत है जिसे यहाँ से हल नहीं किया जा सकता, और यही वह हालत है जिसे हम सबसे ज़्यादा गंभीरता से लेते हैं। हमें लिखिए, उसे कोई इंसान पढ़ेगा — बताइए कि कौन-सा पता इस्तेमाल किया था और लगभग कब। तब तक ऐप को मत हटाइए: इस फ़ोन वाली कॉपी असली है।</string>
+
+    <string name="auth_recovery_contact">हमें लिखिए</string>
+
+    <!-- The recovery eyebrow and the sign-in errors. Live: the sign-in and recovery screens
+         render these on a Hindi device. See the matching note in values/strings.xml. -->
+    <string name="auth_recovery_eyebrow">वापस अंदर पहुँचना</string>
+    <string name="auth_error_offline">कोई कनेक्शन नहीं है। आपका वॉल्ट इसके बिना भी काम करता है।</string>
+    <string name="auth_error_bad_code">यह कोड काम नहीं आया। कोड कुछ देर बाद बेकार हो जाते हैं।</string>
+    <string name="auth_error_no_google">इस फ़ोन पर कोई Google खाता उपलब्ध नहीं है। ईमेल से काम हो जाएगा।</string>
+    <string name="auth_error_not_configured">इस बिल्ड में साइन इन नहीं हो सकता। यह ख़ामी हमारी तरफ़ की है।</string>
+    <string name="auth_error_unknown">यह काम नहीं आया। थोड़ी देर बाद फिर कोशिश कीजिए।</string>
+
+    <!-- ══ किसे फ़ोन करें ════════════════════════════════════════════════════════════════════════
+         Reproduced VERBATIM from the Hindi that was authored in
+         com.example.vault.android.safety.CrisisCopy. It has not been retranslated, reworded or
+         harmonised with the register above, and it must not be — the wording of this screen is a
+         duty-of-care decision. It still needs the same native read as everything else here, on
+         the pass that also dials every number. -->
+    <string name="crisis_entry_lead">अगर आज रात किसी से बात करने का मन हो —</string>
+    <string name="crisis_entry_link">यहाँ किसे फ़ोन करें</string>
+    <string name="crisis_title">किसे फ़ोन करें</string>
+    <string name="crisis_intro">ये सब मुफ़्त हैं, बात गोपनीय रहती है, और फ़ोन कोई इंसान ही उठाता है।</string>
+    <string name="crisis_reassurance">फ़ोन करने के लिए हालत का बहुत बुरा होना ज़रूरी नहीं है। ज़्यादातर लोग बस एक ख़राब दिन के बाद फ़ोन करते हैं।</string>
+    <string name="crisis_emergency_lead">अगर अभी किसी की जान ख़तरे में है, तो फ़ोन करें</string>
+    <string name="crisis_back">वापस</string>
+    <string name="crisis_cannot_open">इस फ़ोन में इसे खोलने के लिए कुछ नहीं है।</string>
+
+    <!-- ══ एक कॉपी रखिए ═════════════════════════════════════════════════════════════════════════
+         Reviewer: the stages are words, never counts, and that is a product rule rather than a
+         style choice. Do not turn any of them into "x में से y". -->
+    <string name="export_eyebrow">एक कॉपी रखिए</string>
+    <string name="export_headline">जब मन हो, सब कुछ अपने साथ ले जाइए।</string>
+    <string name="export_body">इससे पूरा वॉल्ट आम फ़ाइलों के एक फ़ोल्डर के रूप में सहेजा जाता है — बातें, तस्वीरें, और एक पन्ना जो किसी भी वेब ब्राउज़र में खुल जाता है। इसे पढ़ने के लिए न कोई ऐप चाहिए, न कोई खाता, न इंटरनेट — आज भी नहीं और बीस साल बाद भी नहीं।</string>
+    <string name="export_where">इसे इस फ़ोन के अलावा कहीं और रखिए। एक कॉपी कोई कॉपी नहीं होती।</string>
+    <string name="export_choose">चुनिए कि इसे कहाँ सहेजना है</string>
+    <string name="export_nothing_yet">इस वॉल्ट में अभी सहेजने लायक़ कुछ नहीं है।</string>
+
+    <string name="export_stage_preparing">तैयारी हो रही है…</string>
+    <string name="export_stage_gathering">वॉल्ट पढ़ा जा रहा है…</string>
+    <string name="export_stage_writing">बातें लिखी जा रही हैं…</string>
+    <string name="export_stage_media">तस्वीरें कॉपी की जा रही हैं…</string>
+    <string name="export_stage_done">सहेज लिया गया।</string>
+
+    <string name="export_done_complete">सहेज लिया गया। यह पूरा वॉल्ट है।</string>
+    <string name="export_done_local">सहेज लिया गया। इस फ़ोन के पास जो कुछ है, वह सब इसमें है। अगर यह कुछ समय से ऑफ़लाइन रहा है, तो पूरा होने के बाद यही दोबारा कीजिए।</string>
+
+    <string name="export_media_missing">कुछ तस्वीरें अभी इस फ़ोन पर डाउनलोड नहीं हुई थीं, इसलिए वे इस फ़ाइल में नहीं हैं। वे खोई नहीं हैं — फ़ोल्डर में एक नोट है जो यह बात समझाता है।</string>
+
+    <string name="export_error_cannot_write">यह सहेजा नहीं जा सका। जो जगह चुनी गई थी, वहाँ शायद जगह न बची हो।</string>
+    <string name="export_error_unknown">यह सहेजा नहीं जा सका। दोबारा कोशिश कीजिए, या कोई और जगह आज़माइए।</string>
 </resources>
