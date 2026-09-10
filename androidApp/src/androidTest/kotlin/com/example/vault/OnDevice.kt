@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.text.MultiParagraph
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.vault.android.auth.SessionStore
@@ -138,18 +139,97 @@ object OnDevice {
 
 /**
  * What this text node actually laid out to.
- *
- * `hasVisualOverflow` is the honest answer to "did it clip": it is set by the text layout itself
- * when the laid-out text does not fit the constraints it was given, which is precisely the failure
- * `DESIGN.md` §11 names for a fixed-height card at 200%. Measuring bounds instead only finds the
- * cases where the overflow escapes the parent, and a clipped card does not — that is what
- * clipping *is*.
  */
 fun SemanticsNode.textLayout(): TextLayoutResult? {
     val action = config.getOrNull(SemanticsActions.GetTextLayoutResult) ?: return null
     val results = mutableListOf<TextLayoutResult>()
     action.action?.invoke(results)
     return results.firstOrNull()
+}
+
+/**
+ * What this laid-out text lost, or `null` when all of it survives to the screen.
+ *
+ * ## Not `hasVisualOverflow`
+ *
+ * The obvious answer is [TextLayoutResult.hasVisualOverflow], and it is the wrong one. It is
+ * `didOverflowWidth || didOverflowHeight`, and the width half compares
+ * `multiParagraph.width` against `size.width` — but those two are not the pair the name implies:
+ *
+ * - `multiParagraph.width` is the width the paragraph was laid out **into**: the incoming
+ *   `constraints.maxWidth`, i.e. the column the text was offered.
+ * - `size` is the node's **measured** size, which shrink-wraps to the ink.
+ *
+ * So `didOverflowWidth` is true of every string narrower than its column — which is nearly every
+ * label in a design that does not stretch its type — and false of nothing that matters. Measured
+ * on this app at 200% on API 36 (`density 2.625`, 126 text nodes across every built surface, both
+ * palettes): `multiParagraph.width == constraints.maxWidth` in 126 cases out of 126, and
+ * `didOverflowWidth` was set in exactly the 61 cases where `size.width < multiParagraph.width` —
+ * the two-word eyebrow "YOUR VAULT" reported as overflowing at `size=449x82` inside a
+ * `maxWidth=944` column, with the screenshot showing it sitting in the middle of a mostly empty
+ * line. It reports "this text is *narrower* than its column", which is the opposite of clipping.
+ *
+ * It is also, on its own, blind: the one thing that genuinely does get cut off horizontally is a
+ * run too wide to break — and *that* case constrains `size.width` down to `maxWidth`, making
+ * `multiParagraph.width > size.width` false. The flag fires for the healthy case and stays quiet
+ * for the broken one.
+ *
+ * ## What is asked instead
+ *
+ * Three questions, each about a line that was laid out against the box it will be drawn in:
+ *
+ * 1. **Truncated.** [MultiParagraph.didExceedMaxLines] — a `maxLines` cap threw lines away.
+ * 2. **Cut off at the bottom.** The paragraph is taller than the height the node was constrained
+ *    to. This is `DESIGN.md` §11's headline failure: a fixed-height card with scaled text.
+ * 3. **Cut off at the side.** A *glyph* was drawn outside the width the text was laid out into —
+ *    a run with no break in it, in a column too narrow to hold it.
+ *
+ * The third one is the one with traps in it, and both of them are worth naming because both
+ * produce a confident, wrong failure.
+ *
+ * **Ink, not advance width.** [MultiParagraph.getLineWidth] is `Layout.getLineMax`, which
+ * includes the **trailing space a line was broken at**; Android lets that space hang past the
+ * layout width, and the node measures without it. Every wrapped paragraph in this app therefore
+ * has a line a few invisible pixels wider than its column — "Six people have written for you."
+ * measures an 811px line in a 796px box, while the screenshot shows the sentence whole and
+ * centred with room to spare. A tolerance wide enough to swallow a space at 200% is wide enough
+ * to swallow a clipped character, so instead: `getLineEnd(line, visibleEnd = true)` is the last
+ * character on the line that is not trailing whitespace, and [TextLayoutResult.getBoundingBox]
+ * says where it was drawn. (Last character, so LTR — this app's two scripts, Latin and
+ * Devanagari, are both LTR.)
+ *
+ * **Against the paragraph, not against `size`.** Those two are different spaces. `size` shrink-
+ * wraps to the ink; the paragraph is laid out into the full `constraints.maxWidth`, and
+ * [androidx.compose.ui.text.style.TextAlign] centres inside *that*. So a centred label reports
+ * glyphs out at 532px in a "297px-wide box" purely because its column was 766px, which is not a
+ * clip and does not render as one. `multiParagraph.width` is the width the text was actually
+ * offered — measured on this app, it equals `constraints.maxWidth` in 126 cases out of 126 — so
+ * it is the edge a glyph has to stay inside of.
+ *
+ * `TwoHundredPercentTextDoesNotClipTest.aDeliberatelyBrokenLayoutIsStillCaught` holds this
+ * function to all three arms, so it cannot quietly decay into a function that returns `null`.
+ */
+fun TextLayoutResult.clipping(tolerancePx: Float = 1f): String? {
+    val paragraph = multiParagraph
+
+    if (paragraph.didExceedMaxLines) {
+        return "truncated to ${layoutInput.maxLines} line(s) out of $lineCount"
+    }
+
+    if (paragraph.height > size.height + tolerancePx) {
+        return "%.0fpx of text in a %dpx-tall box".format(paragraph.height, size.height)
+    }
+
+    val inkRight = (0 until lineCount).maxOfOrNull { line ->
+        val lastVisible = getLineEnd(line, visibleEnd = true) - 1
+        if (lastVisible < getLineStart(line)) 0f else getBoundingBox(lastVisible).right
+    } ?: 0f
+    if (inkRight > paragraph.width + tolerancePx) {
+        return "a glyph drawn out to %.0fpx of a %.0fpx-wide column"
+            .format(inkRight, paragraph.width)
+    }
+
+    return null
 }
 
 /**

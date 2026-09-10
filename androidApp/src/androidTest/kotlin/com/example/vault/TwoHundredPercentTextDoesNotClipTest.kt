@@ -1,13 +1,22 @@
 package com.example.vault
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.vault.android.ui.empty.EmptyStateScreen
+import com.example.vault.android.ui.support.VaultScreen
+import com.example.vault.android.ui.support.VaultText
+import com.example.vault.shared.design.generated.AvType
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,12 +41,21 @@ import org.junit.runner.RunWith
  *
  * ## What "clipped" means here
  *
- * [androidx.compose.ui.text.TextLayoutResult.hasVisualOverflow] — set by the text layout itself
- * when the laid-out text did not fit the constraints it was given. That is the honest signal:
+ * [clipping] — asked of each laid-out line against the space it was actually given: lines thrown
+ * away by a `maxLines` cap, a paragraph taller than the height its node was constrained to, or a
+ * glyph drawn outside the column the text was laid out into. That is the honest signal;
  * measuring bounds instead only finds overflow that *escapes* the parent, and clipped text does
- * not escape anything. Escaping is checked too, but only horizontally: every screen in this app
- * is a `VaultScreen`, which scrolls vertically on purpose, so a screen growing taller than the
- * window at 200% is the design working rather than failing.
+ * not escape anything.
+ *
+ * Explicitly **not** [androidx.compose.ui.text.TextLayoutResult.hasVisualOverflow], which sounds
+ * like exactly this question and answers a different one — it is true of every string narrower
+ * than its column and false of the one run too wide to break. The KDoc on [clipping] carries the
+ * measurements; [aDeliberatelyBrokenLayoutIsStillCaught] carries the proof that the replacement
+ * still bites.
+ *
+ * Escaping is checked too, but only horizontally: every screen in this app is a `VaultScreen`,
+ * which scrolls vertically on purpose, so a screen growing taller than the window at 200% is the
+ * design working rather than failing.
  */
 @RunWith(AndroidJUnit4::class)
 class TwoHundredPercentTextDoesNotClipTest {
@@ -57,11 +75,8 @@ class TwoHundredPercentTextDoesNotClipTest {
                 if (texts.isEmpty()) continue
                 val what = texts.first().take(60)
 
-                node.textLayout()?.let { layout ->
-                    if (layout.hasVisualOverflow) {
-                        clipped += "${surface.name}: \"$what\" overflows its own layout " +
-                            "(${layout.size.width}x${layout.size.height})"
-                    }
+                node.textLayout()?.clipping(TOLERANCE_PX)?.let { how ->
+                    clipped += "${surface.name}: \"$what\" is cut off — $how"
                 }
 
                 val bounds = node.boundsInWindow
@@ -130,6 +145,78 @@ class TwoHundredPercentTextDoesNotClipTest {
             )
         }
     }
+
+    /**
+     * The second sanity check on the check, and the one that stops it from being softened.
+     *
+     * A "nothing clipped" assertion is only worth the failures it is still capable of producing,
+     * and the previous signal here — `TextLayoutResult.hasVisualOverflow` — was incapable of
+     * producing the right ones: it fired on 61 of 126 healthy labels for being *narrower* than
+     * their column, and would not have fired on a run too wide to break (see [clipping]). The
+     * temptation, faced with 122 failures on a layout that reads perfectly at 200%, is to raise a
+     * threshold until the noise stops. That deletes the guard.
+     *
+     * So: three layouts that `DESIGN.md` §11 names by name, built here on purpose, at the same
+     * scale — a card pinned to a height, a label with a `maxLines` cap it cannot honour, and a
+     * label squeezed by a fixed-size sibling until the letters no longer fit across. One for
+     * each arm of [clipping], all three of which have to fire. If a future edit makes any of
+     * them kinder, this fails first and says which.
+     */
+    @Test
+    fun aDeliberatelyBrokenLayoutIsStillCaught() {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, LARGEST_SUPPORTED_SCALE),
+            ) {
+                Surface("Deliberately broken") {
+                    VaultScreen { _ ->
+                        // §11's headline failure: "a fixed-height card with scaled text
+                        // overflows". `height`, not `heightIn` — the thing AvCard refuses to
+                        // offer and this test has to be able to see.
+                        Box(Modifier.height(FIXED_HEIGHT_CARD)) {
+                            VaultText(
+                                text = A_REAL_SENTENCE,
+                                token = AvType.message,
+                                colour = Color.White,
+                            )
+                        }
+                        // The same failure one layer out: a label capped at one line, which at
+                        // 200% is a line it can no longer fit into.
+                        VaultText(
+                            text = A_REAL_SENTENCE,
+                            token = AvType.uiLarge,
+                            colour = Color.White,
+                            maxLines = 1,
+                        )
+                        // And sideways: a column narrower than a single 200% letter, which is
+                        // the shape of a row whose fixed-size sibling has eaten the label.
+                        Box(Modifier.width(SQUEEZED_COLUMN)) {
+                            VaultText(
+                                text = A_REAL_SENTENCE,
+                                token = AvType.uiLarge,
+                                colour = Color.White,
+                            )
+                        }
+                    }
+                }.Render()
+            }
+        }
+        compose.waitForIdle()
+
+        val laidOut = compose.everyNode().mapNotNull { it.textLayout() }
+        val caught = laidOut.map { it.clipping(TOLERANCE_PX) }
+
+        if (caught.size != 3 || caught.any { it == null }) {
+            throw AssertionError(
+                "Three layouts that `DESIGN.md` §11 forbids — a fixed-height card, a one-line " +
+                    "cap, and a column narrower than a letter — were composed at " +
+                    "$LARGEST_SUPPORTED_SCALE, and the check reported $caught. Every one of " +
+                    "them has to be caught, or a green run of " +
+                    "everyScreenSurvivesA200PercentFontScale means nothing.",
+            )
+        }
+    }
 }
 
 /**
@@ -140,6 +227,23 @@ class TwoHundredPercentTextDoesNotClipTest {
  * regression would first be seen at.
  */
 private const val LARGEST_SUPPORTED_SCALE = 2.0f
+
+/**
+ * A card height, pinned — the thing `DESIGN.md` §11 forbids, built once here so
+ * [TwoHundredPercentTextDoesNotClipTest.aDeliberatelyBrokenLayoutIsStillCaught] has something
+ * genuinely broken to catch. Small enough that no font scale could make the sentence fit.
+ */
+private val FIXED_HEIGHT_CARD = 40.dp
+
+/**
+ * Narrower than one letter at 200%, so even breaking the text apart character by character
+ * cannot make it fit — which is the only way text is genuinely cut off sideways.
+ */
+private val SQUEEZED_COLUMN = 4.dp
+
+/** Long enough to wrap at any scale, short enough to read in a failure message. */
+private const val A_REAL_SENTENCE =
+    "When my dad was in hospital you drove four hours and sat with me."
 
 /** One physical pixel of slack, so a sub-pixel rounding at the gutter is not a bug report. */
 private const val TOLERANCE_PX = 1.0f
