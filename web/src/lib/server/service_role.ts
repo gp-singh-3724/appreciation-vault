@@ -65,7 +65,42 @@ export type ServiceRpcName =
 	 * server has verified the object's bytes. service_role only, three
 	 * arguments, no receipt; see `media/commit.ts`.
 	 */
-	| 'media_commit';
+	| 'media_commit'
+	/**
+	 * DOOR B — the bodies of the collection a reveal link names, plus the
+	 * wrapped DEK beside each and the DESTINATION vault's active key, so the
+	 * cross-vault join can reseal them (`recovery/join.ts` explains why a move
+	 * cannot be an UPDATE of `vault_id`). Audited into `key_access_log` like the
+	 * other `open_for_*` paths.
+	 *
+	 * ── WHY THIS IS HERE AND NOT ON THE ORGANIZER'S OWN TRANSPORT ────────────
+	 *
+	 * It returns `wrapped_dek`, `wrap_alg` and `kms_key_id`. `authenticated` in
+	 * this stack is any holder of a user JWT, a browser's included, so granting
+	 * it there would put wrapped key material one fetch away from client
+	 * JavaScript — in a product whose whole claim is that the server does not
+	 * hand out what it cannot read. It is service_role only, and the caller's
+	 * authority is established FIRST, with the caller's own credentials, by
+	 * `claim_join_preview` (which answers AV003/42501 for anything that is not a
+	 * live, unspent link naming them). Rule 1 above is why widening this union
+	 * is a reviewable act; this is what that review is for.
+	 */
+	| 'claim_join_bodies'
+	/**
+	 * 0006 — the wrapping material for one vault key version, `p_version` null
+	 * meaning the ACTIVE one. Door B needs it for the DESTINATION vault, because
+	 * a resealed body must be sealed under the key that vault actually uses;
+	 * `recovery/reseal.ts` explains why the source's version will not do.
+	 *
+	 * service_role only since 0006 and deliberately not granted wider: it is
+	 * wrapped key material, and the argument in `claim_join_bodies` above
+	 * applies to it word for word. The vault id handed to it NEVER comes from a
+	 * form — it is the `to_vault_id` `claim_join_preview` returned, and that
+	 * function runs as the signed-in caller, so it can only ever name the
+	 * caller's own vault. If that stops being true this is a read-any-vault-key
+	 * primitive.
+	 */
+	| 'vault_key_material';
 
 export class ServiceRoleError extends Error {
 	override readonly name = 'ServiceRoleError';

@@ -59,6 +59,7 @@ object Fixtures {
         attribution = "Priya",
         occurredOn = OccurredOn(CalendarDate(2024, 3, 1), EventDatePrecision.MONTH),
         photo = photo,
+        authorPersonId = PersonId("person-1"),
     )
 
     val arjun = ReaderCard(
@@ -74,6 +75,7 @@ object Fixtures {
         attribution = "Arjun",
         occurredOn = OccurredOn(CalendarDate(2024, 3, 1), EventDatePrecision.MONTH),
         photo = null,
+        authorPersonId = PersonId("person-4"),
     )
 
     val maa = ReaderCard(
@@ -88,6 +90,7 @@ object Fixtures {
         attribution = "माँ",
         occurredOn = OccurredOn(CalendarDate(2024, 3, 1), EventDatePrecision.MONTH),
         photo = null,
+        authorPersonId = PersonId("person-2"),
     )
 
     val ownNote = ReaderCard(

@@ -27,6 +27,15 @@
 <section class="sent">
 	<h1>{m.contribute_sent_heading({ name })}</h1>
 	<p class="body">{m.contribute_sent_body({ name })}</p>
+	<!--
+		"Ananya does not know yet" — HERE AND NOWHERE ELSE ON THE FLOW. Surprise is
+		the default (FEATURES.md §3.1) and this is the one sentence that says so to
+		the contributor, which matters because the obvious worry on the way out is
+		"have I just spoiled something". Above the anchors it would have done the
+		opposite job: the first thing a person reads should be who they are writing
+		for, not a secret they are now responsible for keeping.
+	-->
+	<p class="body">{m.contribute_sent_surprise({ name })}</p>
 
 	<hr />
 

@@ -182,6 +182,15 @@ async function tick(run: Run): Promise<TickSummary> {
   if (summary.unhandled > 0) {
     // app.tick only claims app.internal_job_types(), so this cannot happen
     // unless the two disagree. Say so; do not silently count it as done.
+    //
+    // There is no job type this worker claims and the database does not run:
+    // app.worker_job_types() is empty on purpose (migration 0012 §3), and
+    // app.enqueue_job refuses any type that nothing claims — which is what
+    // stops a pending row with no handler from sitting in the queue forever,
+    // inflating due_now and overdue on scheduler_health. If a notify or email
+    // job type is ever added for this worker to run, it goes in that SQL list
+    // and gets a branch here; until then this warning means exactly what it
+    // says, and it should never fire.
     log.warn('tick.unhandled_job_type', { unhandled: summary.unhandled });
   }
   return summary;

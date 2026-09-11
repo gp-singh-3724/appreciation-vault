@@ -153,6 +153,22 @@ export function takeReturnTo(cookies: Cookies): string {
 }
 
 /**
+ * Read it WITHOUT consuming it. /o/signin needs to know who is signing in —
+ * a recipient on her way to the claim page reads a different screen from an
+ * organizer (`$lib/recipient.ts`, `isClaimReturnTo`) — and the round trip
+ * through GoTrue still has to find the value afterwards, which `takeReturnTo`
+ * would have deleted.
+ *
+ * The caller gets a path that is already `safeReturnTo`-narrowed, and the value
+ * may carry the reveal secret in its query string: classify it, never log it
+ * and never render it.
+ */
+export function peekReturnTo(cookies: Cookies): string | null {
+	const value = cookies.get(RETURN_TO);
+	return value ? safeReturnTo(value) : null;
+}
+
+/**
  * `/o`, or a path under it, with an optional same-URL query string. Anything
  * with a scheme, a host, or a protocol-relative `//` is replaced by `/o`.
  */

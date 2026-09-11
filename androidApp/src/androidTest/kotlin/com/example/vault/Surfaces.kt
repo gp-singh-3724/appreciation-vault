@@ -161,6 +161,17 @@ fun builtSurfaces(): List<Surface> = listOf(
     Surface("Reader") {
         ReaderScreen(thread = Fixtures.thread, onBack = {})
     },
+    // The same reader in the build whose shell can take the ground's route to the author's
+    // controls — the row that is NOT drawn above, because `onOpenAuthorControls` defaults to null.
+    // It is the one sentence on the reader that is about a person rather than about words, and it
+    // has to hold at 200% on the same screen as a Devanagari card.
+    Surface("Reader + the author's controls") {
+        ReaderScreen(
+            thread = Fixtures.thread,
+            onBack = {},
+            onOpenAuthorControls = {},
+        )
+    },
     Surface("Reader (end of the thread)") {
         ReaderScreen(thread = ReaderThread(title = null, cards = emptyList()), onBack = {})
     },
@@ -173,6 +184,7 @@ fun builtSurfaces(): List<Surface> = listOf(
             onSetVisibility = { _, _ -> },
             onSetSurfaceable = { _, _ -> },
             onReadTheirWords = {},
+            onBlock = {},
             onBack = {},
         )
     },

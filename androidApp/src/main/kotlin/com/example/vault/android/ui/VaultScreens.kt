@@ -223,6 +223,15 @@ class VaultScreens internal constructor(
             thread = answeredThread(content.thread, request),
             onBack = { navigator.pop() },
             onSurfacingOutcome = actions.onSurfacingOutcome,
+            // A wrong card is acted on where it landed. The person is opened as the People
+            // destination's first face rather than through the directory, so the owner never sees
+            // a list they did not ask for — and `personOpenedDirectly` is what makes back from
+            // there return to the card rather than to that list.
+            onOpenAuthorControls = { personId ->
+                flow.openPersonId = personId.value
+                flow.personOpenedDirectly = true
+                navigator.go(AvDestination.People)
+            },
         )
     }
 
@@ -238,12 +247,41 @@ class VaultScreens internal constructor(
         val openId = flow.openPersonId
         val person = openId?.let { id -> content.people.firstOrNull { it.personId.value == id } }
 
-        // The person went away underneath us — a block, or a sync that removed the relationship.
-        LaunchedEffect(openId, person) {
-            if (openId != null && person == null) flow.openPersonId = null
+        /**
+         * Put this person down — and leave the destination too when it was only ever opened to
+         * show them.
+         *
+         * Back has to mean the same thing at every depth. Reached from the directory, back puts
+         * the person down and the list is still there behind them. Reached from the reader's
+         * ground, there is no list behind them: the owner went from a card to one person's
+         * controls, so back returns them to the card.
+         */
+        fun closePerson() {
+            val direct = flow.personOpenedDirectly
+            flow.openPersonId = null
+            flow.personOpenedDirectly = false
+            if (direct) navigator.pop()
         }
 
-        BackHandler(enabled = person != null) { flow.openPersonId = null }
+        /**
+         * The person went away underneath us — a block, or a sync that removed the relationship.
+         *
+         * A block is the case that matters, and it is why this is not [closePerson]. After one,
+         * `selectContributors` stops returning them and the row this screen was rendering is gone;
+         * popping back to the reader would put the owner in front of the very card they just acted
+         * on, still drawn from the thread the host was holding when they left it. So the direct
+         * route goes to the vault instead. From the directory it stays on the directory, which has
+         * lost the row too.
+         */
+        LaunchedEffect(openId, person) {
+            if (openId == null || person != null) return@LaunchedEffect
+            val direct = flow.personOpenedDirectly
+            flow.openPersonId = null
+            flow.personOpenedDirectly = false
+            if (direct) navigator.popToHome()
+        }
+
+        BackHandler(enabled = person != null) { closePerson() }
 
         if (person == null) {
             PeopleScreen(
@@ -259,7 +297,8 @@ class VaultScreens internal constructor(
                 onReadTheirWords = { personId ->
                     navigator.go(AvDestination.Reader(personId = personId.value))
                 },
-                onBack = { flow.openPersonId = null },
+                onBlock = actions.onBlockPerson,
+                onBack = { closePerson() },
             )
         }
     }
@@ -468,7 +507,11 @@ private fun QuietGround() {
  * message body.
  */
 @Stable
-class VaultFlowState internal constructor(composerKind: AddKind?, openPersonId: String?) {
+class VaultFlowState internal constructor(
+    composerKind: AddKind?,
+    openPersonId: String?,
+    personOpenedDirectly: Boolean = false,
+) {
 
     /** Which of the four types is being written, if any. */
     var composerKind: AddKind? by mutableStateOf(composerKind)
@@ -476,15 +519,33 @@ class VaultFlowState internal constructor(composerKind: AddKind?, openPersonId: 
     /** Whose controls are open, if any. An id, never a name. */
     var openPersonId: String? by mutableStateOf(openPersonId)
 
+    /**
+     * Whether [openPersonId] was set on the way IN to [AvDestination.People] rather than by
+     * tapping a row on the list.
+     *
+     * It exists so back means the same thing at every depth. Reached from the directory, back from
+     * a person's controls puts the person down and leaves the list showing. Reached from the
+     * reader's ground — where the owner never saw a list — back has to return to the card they
+     * were holding, because a list of everybody who ever wrote is not a place they asked to be.
+     */
+    var personOpenedDirectly: Boolean by mutableStateOf(personOpenedDirectly)
+
     internal companion object {
         val Saver = listSaver<VaultFlowState, String>(
-            save = { listOf(it.composerKind?.name.orEmpty(), it.openPersonId.orEmpty()) },
+            save = {
+                listOf(
+                    it.composerKind?.name.orEmpty(),
+                    it.openPersonId.orEmpty(),
+                    it.personOpenedDirectly.toString(),
+                )
+            },
             restore = { saved ->
                 VaultFlowState(
                     composerKind = saved.getOrNull(0)
                         ?.takeIf { it.isNotEmpty() }
                         ?.let { name -> AddKind.entries.firstOrNull { it.name == name } },
                     openPersonId = saved.getOrNull(1)?.takeIf { it.isNotEmpty() },
+                    personOpenedDirectly = saved.getOrNull(2).toBoolean(),
                 )
             },
         )

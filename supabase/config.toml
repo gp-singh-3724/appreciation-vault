@@ -87,6 +87,18 @@ max_frequency = "1s"
 otp_length = 6
 otp_expiry = 3600
 
+# The one mail this product sends. GoTrue's default template is a bare
+# "Magic Link / Log In" with no register at all, and it is read by a recipient
+# claiming messages from somebody who has died as well as by an organizer
+# setting up a collection — the template is per project, so it is written for
+# both. supabase/templates/magic_link.html says, in its own header, what it
+# deliberately does not contain: no name, no occasion, no product name, no
+# support address, no urgency. Set the same template in the hosted project's
+# Auth settings (docs/RELEASE.md §0) — this block only covers local.
+[auth.email.template.magic_link]
+subject = "Your sign-in link"
+content_path = "./supabase/templates/magic_link.html"
+
 [auth.sms]
 enable_signup = false
 enable_confirmations = false

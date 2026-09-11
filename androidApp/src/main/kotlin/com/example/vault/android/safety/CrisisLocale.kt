@@ -3,6 +3,9 @@ package com.example.vault.android.safety
 import android.content.Context
 import android.os.Build
 import android.telephony.TelephonyManager
+import com.example.vault.shared.safety.CrisisDirectory
+import com.example.vault.shared.safety.CrisisRegion
+import com.example.vault.shared.safety.CrisisRegionListing
 import java.util.Locale
 
 /**

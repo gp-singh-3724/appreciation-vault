@@ -10,6 +10,7 @@ import com.example.vault.android.data.VaultDataGraph
 import com.example.vault.shared.model.PersonId
 import com.example.vault.shared.model.VaultId
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -39,6 +40,25 @@ class AnAdoptedIdentityKeepsTheNoteTest {
     /** Empty rule: the device is arranged before the Activity is launched. */
     @get:Rule
     val compose = createEmptyComposeRule()
+
+    /**
+     * Leave the device the way this test found it.
+     *
+     * This is the one method in the suite that ends with a state no real phone is ever in: a
+     * vault holding a note under a `vault_id` **no server ever issued**, written into
+     * `SessionStore` on purpose, with sync work queued to push it somewhere. Every other test
+     * establishes its own precondition and so would survive finding that — but a device left
+     * holding an invented identity is residue, and the next method to read it would be reading a
+     * lie this test told.
+     *
+     * The wipe runs after [OnDevice.wipeVault]'s "before the Activity, never after" rule has
+     * stopped mattering: the scenario is closed and this process is about to end. `runCatching`
+     * because tidying must never fail a test that passed.
+     */
+    @After
+    fun leaveNoInventedIdentityBehind() {
+        runCatching { OnDevice.wipeVault() }
+    }
 
     @Test
     fun aNoteSurvivesTheVaultBeingAdopted() {

@@ -51,7 +51,9 @@ import com.example.vault.android.ui.support.c
 import com.example.vault.android.ui.support.cardMaxWidth
 import com.example.vault.android.ui.support.compose
 import com.example.vault.android.ui.support.messageToken
+import com.example.vault.android.ui.support.minimumTouchTarget
 import com.example.vault.android.ui.support.palette
+import com.example.vault.android.ui.support.pressable
 import com.example.vault.android.ui.support.reducedCrossFadeMs
 import com.example.vault.android.ui.support.rememberReducedMotion
 import com.example.vault.android.ui.support.settleSpring
@@ -59,6 +61,7 @@ import com.example.vault.android.ui.support.VaultTopBar
 import com.example.vault.shared.design.generated.AvSpacing
 import com.example.vault.shared.design.generated.AvType
 import com.example.vault.shared.model.ItemId
+import com.example.vault.shared.model.PersonId
 import com.example.vault.shared.model.SurfacingOutcome
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -78,6 +81,20 @@ import kotlinx.coroutines.launch
  * - **No counter.** The artboard's `"1 of 6"` is a canvas placeholder; what ships is the stack
  *   of marks and, for TalkBack, position spelled in words.
  *
+ * ### Why the author's controls are reachable from here
+ *
+ * A card can be wrong. An ex, someone who turned out to be cruel, a dead parent's words on a day
+ * the owner cannot take them: `IDEA.md` §6.2 is explicit that the difference between the best
+ * thing this app does and a cruelty is *whether the owner chose it*, and a choice that can only be
+ * made two screens away, from a directory, by remembering a name, is not offered at the moment it
+ * is needed. So the reader carries one quiet route to the controls for whoever wrote the card on
+ * screen — **on the ground, below the card, never on it**, which is the same §3 rule the arrows
+ * and the marks obey. The card stays a letter; the desk it is lying on is interface.
+ *
+ * It is drawn only when there is a person to route to and a shell to take the tap
+ * ([onOpenAuthorControls] is nullable for the same reason `onWriteForSomeoneElse` is), and never
+ * for the owner's own material — there is nothing to decide about yourself.
+ *
  * ### Three faces, and [thread] is nullable for the same reason `VaultLoad` has three values
  *
  * A null [thread] is *"the host has not answered this arrival yet"*; a thread with no cards is
@@ -95,6 +112,8 @@ fun ReaderScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onSurfacingOutcome: (ItemId, SurfacingOutcome) -> Unit = { _, _ -> },
+    /** Null when nothing in this composition can take the tap anywhere. The row is then not drawn. */
+    onOpenAuthorControls: ((PersonId) -> Unit)? = null,
 ) {
     val colours = palette()
     // Nothing has answered yet. NOT the end of the thread — see [ReaderWaiting].
@@ -251,6 +270,26 @@ fun ReaderScreen(
                     token = AvType.uiSmall,
                     colour = colours.inkDim.c(),
                     align = TextAlign.Center,
+                )
+            }
+
+            // The ground's one route out, and the only thing on this screen that is about the
+            // person rather than the words. Keyed to the card on screen, so in a mixed thread it
+            // follows whoever is being read.
+            val author = card.authorPersonId?.takeUnless { card.authoredByOwner }
+            if (author != null && onOpenAuthorControls != null) {
+                Gap(AvSpacing.Scale.xl)
+                VaultText(
+                    text = VaultCopy.READER_AUTHOR_CONTROLS,
+                    token = AvType.uiSmall,
+                    colour = colours.accent.c(),
+                    align = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = minimumTouchTarget)
+                        .pressable(onClick = { onOpenAuthorControls(author) })
+                        .semantics { contentDescription = VaultCopy.READER_AUTHOR_CONTROLS }
+                        .padding(vertical = AvSpacing.Scale.base.dp),
                 )
             }
         }

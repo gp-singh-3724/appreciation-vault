@@ -100,9 +100,110 @@ the normalised code never opens `/r`. `cd web && npm run check`: 0 errors; `make
 
 ## 1. The gates. Nothing ships past these
 
-They are listed in the order they bite, not in order of effort. The first two are the ones
-`TECH.md` calls out; the third is calendar time and is the reason to read this now rather than in
-the week you want to launch.
+They are listed in the order they bite, not in order of effort. §1.0 bites first and is the only
+one here that is not about the store at all — it is about a phone ringing at 3am. Of the rest,
+§1.1 and §1.2 are the ones `TECH.md` calls out, and §1.3 is calendar time and is the reason to
+read this now rather than in the week you want to launch.
+
+### 1.0 The crisis directory — dial it, or ship fewer regions
+
+**This gate bites earlier than every other one in this document: before the first build that
+reaches a human who is not its author, closed testers included.** Not at upload. The reason is
+`IDEA.md` §6: someone opens this product at their genuine worst, and a dead crisis line is worse
+than no crisis line — they reach the end of their tolerance for trying, and the product told them
+that was where to go.
+
+The list lives in exactly one file,
+`shared/src/commonMain/kotlin/com/example/vault/shared/safety/CrisisDirectory.kt`. Android reads
+it directly; the web vault reads `web/src/lib/safety/crisis-directory.generated.ts`, which is
+emitted from it and which `CrisisDirectoryEmitTest` fails the build over if the two disagree. One
+list, one verification pass, one quarterly diff.
+
+**Every row carries its own evidence**, as data and not as a comment: the organisation's own page
+the claims were read off (`page`), the date they were read (`pageReadOn`), and the date a human
+last dialled or texted it from the country it is listed under (`dialledOn`).
+
+#### What a FAILED verification does to the row
+
+Three outcomes, and "leave it and make a note" is not among them:
+
+1. **The page contradicts the row → the row changes to what the page says**, with the old value
+   named in a comment beside it so the next reader can see what moved. Two rows changed this way
+   on 2026-09-11 and both were live hazards: `ie-text-about-it` was texting the keyword `HELLO`
+   when spunout's own page says "Text TALK to 50808 to begin" (a wrong keyword is a text into
+   silence), and `in-aasra` was dialling `+91 98204 66726`, which AASRA's own contact page lists as
+   the mobile of a named member of staff, not the helpline — their 24-hour line is `022-27546669`.
+2. **The hours are narrower than claimed → the `availability` string is downgraded to what a
+   caller actually gets**, never the other way round, and never a press release's number. `in-icall`
+   claimed "Monday to Saturday, 10am to 8pm"; iCall's own page says 8:00am to 9:00pm, so the row
+   now says that. "Day and night" is a claim about staffing at 4am and is the single likeliest
+   thing in this file to be wrong — `in-aasra`, `in-vandrevala` and `in-sneha` all rest on it.
+3. **Nobody can read the organisation's own page → the row is withheld.** It stays in the file
+   with the reason written on it, and `CrisisDirectory.listingFor` filters it out of every
+   listing, on both platforms, so it cannot reach a screen by being forgotten. Three rows are
+   withheld today: `in-tele-manas` (the government page serves a JavaScript shell and, on
+   2026-09-11, an incomplete TLS chain), `in-kiran` (the department's own pages do not state the
+   number or its hours), and `sg-sos` (`sos.org.sg` answers HTTP 503 to the whole region the check
+   ran from). Singapore therefore ships with the worldwide directories and nothing else.
+
+Removing a row or withholding one is always allowed and is often right. **Shipping fewer verified
+regions is the safe outcome**: `find-a-helpline` and `befrienders-worldwide` are appended to every
+region's list, including `INTERNATIONAL`'s, so no screen is ever empty. Shipping eight regions of
+remembered numbers is the unsafe one.
+
+#### The three tiers, and where they stand
+
+| Tier | Who | State |
+| --- | --- | --- |
+| Every non-India row read off the organisation's own current page, page and date recorded on the row | done, 2026-09-11 | **DONE.** 14 rows. Two corrected, one renamed (`nz-1737`: their own site titles itself 1737), one language claim dropped (`in-sneha` claimed Tamil and English; their page does not), one description narrowed to the directory's own words (`find-a-helpline`) |
+| **Dial every Indian number, from an Indian phone.** India is the first market and the list most likely to be used | **OWNER** | **NOT DONE.** `dialledOn` is null on all four shown Indian rows |
+| **One call each from the §1.3 closed testers**, who are already in their own countries and already sitting for 14 days | **OWNER** | **NOT DONE.** `dialledOn` is null on all eleven non-India phone and text rows |
+
+**UNVERIFIED BY PHONE — the whole list, today.** Not one number in this product has been dialled.
+`CrisisDirectoryTest.nothingHasBeenDialledYetAndTheFileSaysSo` pins that fact in both directions,
+so the ledger cannot drift from the data: `in-aasra`, `in-vandrevala`, `in-icall`, `in-sneha`,
+`us-988`, `us-crisis-text-line`, `us-trevor`, `uk-samaritans`, `uk-shout`, `ca-988`,
+`au-lifeline`, `au-beyond-blue`, `nz-1737`, `ie-samaritans`, `ie-text-about-it`. The two
+`find-a-helpline` / `befrienders-worldwide` links were opened on 2026-09-11 and carry that date;
+opening a link is the whole test for a `Web` row.
+
+#### Doing the pass
+
+For each row: dial it from the country it is listed under. Confirm a human answers, confirm the
+stated hours at the hour the row claims, confirm it is free or write the cost into the row. Text
+every short code **with the keyword exactly as written** and confirm the reply arrives. Then, per
+row:
+
+```sh
+# 1. in CrisisDirectory.kt, add the date to the row you just called:
+#       verification = CrisisVerification.page(url = "…", on = "…", dialledOn = "2026-09-20"),
+# 2. take its id out of `undialled` in CrisisDirectoryTest — the same commit, or the test says so
+# 3. if a withheld row is now verified, give it a real page date and move its id from
+#    `withheld` to `pageVerified`, then regenerate the web copy:
+AV_CRISIS_EMIT=1 JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew :shared:allTests
+./gradlew :shared:allTests      # now a check again, not a write
+make web-test                   # the web side proves the two files still agree, with no JDK
+```
+
+A region whose rows are still undialled at the moment a stranger can install the build has two
+honest options and no third: dial them, or delete them and let that region fall back to the
+worldwide directories.
+
+The Hindi on this screen is gated with it. `values-hi/strings.xml`'s own header says DRAFTED HINDI
+— NOT REVIEWED BY A NATIVE SPEAKER and names the crisis block as needing that read on the same
+pass, and `web/src/lib/safety/copy.ts` inherits exactly that status.
+
+#### The quarterly re-check
+
+This file rots silently. Charities lose funding, numbers are renumbered, short codes are handed
+back.
+
+**Next re-check due: 2026-12-11.** Put it in a calendar, not in a resolution. Each time: repeat the
+page read for every row, repeat the dial for anything whose hours or ownership look different,
+move `pageReadOn` forward on every row you actually re-read — the date is a claim about when
+somebody looked, so never advance one you did not — and re-run the two commands above. A row whose
+`pageReadOn` is more than two quarters old should be treated as suspect: it is, by then, a
+remembered number again.
 
 ### 1.1 The package name — `com.example.vault` → a real one
 
@@ -529,9 +630,23 @@ account's testing requirement is known.
 ## 7. The pre-upload checklist
 
 ```
+[ ] every crisis number dialled from its own country, and
+    every short code texted with its keyword; anything
+    still undialled either dialled or deleted. This one
+    bites before the closed test, not before the upload    §1.0   OWNER
 [ ] package renamed off com.example, everywhere            §1.1   OWNER
 [ ] privacy policy live at a stable URL                    §1.2   OWNER
 [ ] API_BASE_URL points at the real host, not api.invalid  §1.4   OWNER
+[ ] support address decided and set — a role mailbox on
+    the §7.2 domain, never a personal one. Nothing in any
+    build carries an address today, deliberately: the
+    recipient-facing copy says "tell us" and "that is a
+    conversation", and this is the line that makes those
+    sentences answerable                                   §1.4   OWNER
+[ ] the hosted project's magic-link template is
+    supabase/templates/magic_link.html, not GoTrue's
+    default — one mail reaches both the organizer and a
+    recipient claiming a dead parent's messages            §0     OWNER
 [ ] supabase_anon_key + google_server_client_id string
     resources present, kept through resource shrinking,
     verified with aapt2 on the release APK                 §1.4   OWNER

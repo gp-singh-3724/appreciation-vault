@@ -224,9 +224,20 @@ The claim above is right about the Android app and incomplete everywhere else. T
   it has no local database, so "search runs locally" simply does not apply to it.
   **Decision for v1: no search on the web vault.** The alternative — decrypting the whole vault
   into the browser tab — is practical at this size but changes what the privacy policy must say.
-- **Three server-side flows still need an audited decrypt**: organizer moderation, export, and
-  abuse-report review. All three are required, so this is a cost to accept, not avoid. Ordering
-  is unaffected — every sort in the product is over plaintext timestamp columns.
+- **Four server-side flows still need an audited decrypt**: organizer moderation, export,
+  abuse-report review, and — added 2026-09-11 — the **consented cross-vault join** at claim
+  (`FEATURES.md` §3.2, Door B). All four are required, so this is a cost to accept, not avoid.
+  Ordering is unaffected — every sort in the product is over plaintext timestamp columns.
+
+  The join is the only one of the four that also **writes** ciphertext, and it is worth saying
+  why it cannot avoid the decrypt. The item envelope's AAD binds `(vault_id, item_id,
+  key_version)` (`worker/src/crypto/envelope.ts`), which is what makes a ciphertext copied into
+  another vault's row fail its tag check instead of opening. So moving an item between vaults is
+  necessarily *open under the source context, re-seal under the destination context* — the same
+  shape as a DEK rotation (`worker/src/crypto/rotation.ts`), with the vault id changing too. An
+  `UPDATE item SET vault_id` would leave every moved body permanently unreadable and would not
+  fail until a person tapped the card. Both halves are audited (`app.key_access_audit`), and the
+  destination `key_version` goes into the manifest that `RUNBOOK.md` §5.6 reverses from.
 - **Do not add deterministic encryption or blind indexes** to recover server-side search. Both
   leak equality and frequency, and against short emotionally-templated messages — "thank you",
   a recipient's name — frequency analysis works well.

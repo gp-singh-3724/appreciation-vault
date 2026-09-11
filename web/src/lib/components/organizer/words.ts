@@ -196,10 +196,24 @@ export function formatInstantIn(iso: string, timezone: string, locale = 'en-GB')
  * affordance rather than a generic share sheet. `api.whatsapp.com/send` opens
  * the app on a phone and WhatsApp Web on a desktop.
  *
- * The message names the recipient and says what is being asked for. It does NOT
- * carry a deadline countdown or any other urgency device — DESIGN.md §13 rules
- * out "fake deadline urgency on collections", and a real deadline is stated
- * plainly on the page the link opens.
+ * ── THE TWO PREFILLS BELOW ARE FOR THE CONTRIBUTORS, AND ONLY THEM ──
+ *
+ * They are written ABOUT the recipient, in the third person, to a group of
+ * relatives: "one thing we remember", "no account". Neither may be put in front
+ * of the recipient herself — see `whatsappOpenHref` for what her own link gets
+ * instead, and the header of `ShareLink.svelte` for what went wrong when a
+ * default did this by accident.
+ */
+
+/**
+ * The contributor invitation. It does NOT carry a deadline countdown or any
+ * other urgency device — DESIGN.md §13 rules out "fake deadline urgency on
+ * collections", and a real deadline is stated plainly on the page the link
+ * opens.
+ *
+ * KNOWN, DELIBERATELY LEFT: "birthday" is hardcoded although `collection`
+ * carries a real `occasion`. It is wrong for a non-birthday collection, and
+ * fixing it is occasion copy in two locales rather than a word swap here.
  */
 export function whatsappHref(recipientName: string, url: string): string {
 	const text =
@@ -215,4 +229,23 @@ export function nudgeHref(recipientName: string, url: string): string {
 		`Still time to write something for ${recipientName} if you would like to. ` +
 		`Two minutes, no account.\n\n${url}`;
 	return `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+}
+
+/**
+ * WhatsApp, opened, with nothing written in it.
+ *
+ * This is what the RECIPIENT's link gets. One message to one loved one on the
+ * morning of her birthday is the exact place a canned sentence is the dark
+ * pattern DESIGN.md §13 says the users of this product feel fastest — and the
+ * organizer is already writing that sentence in the WhatsApp composer, which is
+ * where she should write it. So: no text, no name, no occasion, nothing to
+ * proofread. The link is on the screen above the button with a Copy beside it,
+ * which is the half that actually has to work.
+ *
+ * No `text=` parameter at all rather than an empty one: an empty prefill is
+ * still a prefill as far as WhatsApp's composer is concerned, and on some
+ * versions it lands in the box as a space.
+ */
+export function whatsappOpenHref(): string {
+	return 'https://api.whatsapp.com/send';
 }

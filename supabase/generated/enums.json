@@ -193,6 +193,16 @@
   },
   {
     "schema": "public",
+    "name": "surfacing_outcome",
+    "values": [
+      "shown",
+      "opened",
+      "dismissed",
+      "next"
+    ]
+  },
+  {
+    "schema": "public",
     "name": "tombstone_reason",
     "values": [
       "blocked_contributor",

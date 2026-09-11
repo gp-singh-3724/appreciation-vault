@@ -3,6 +3,7 @@ import { fail } from '@sveltejs/kit';
 import { log } from '$lib/log';
 import { getLocale } from '$lib/paraglide/runtime';
 import { DB_ANCHOR_ID } from '$lib/components/contribute/anchors';
+import { bodyLangFrom } from '$lib/components/contribute/bodyLang';
 import { correlationId } from '$lib/server/crypto';
 import { ConfigError, serverConfig } from '$lib/server/env';
 import { attachmentFromForm, type Attachment } from '$lib/server/media/attach';
@@ -54,6 +55,7 @@ export const load: PageServerLoad = async ({ params }) => {
 			recipientName: preview.recipientName,
 			occasion: preview.occasion,
 			revealLocalDate: preview.revealLocalDate,
+			organizerName: preview.organizerName,
 			offeredAnchorIds: preview.offeredAnchorIds,
 			locale: getLocale()
 		};
@@ -178,7 +180,16 @@ export const actions: Actions = {
 				// `app.is_iana_timezone` validates it and falls back to the
 				// collection's own zone, so a junk value is harmless.
 				authorTimezone: timezone.length > 0 ? timezone : null,
-				bodyLang: getLocale(),
+				/*
+				 * THE SCRIPT THAT WAS TYPED, not the locale of the page we
+				 * happened to serve. `getLocale()` here could only ever emit
+				 * `en` in production, so every Devanagari message written on
+				 * the web was stamped English — and `body_lang` is the only
+				 * selector for the reading face on Android, the `lang=` on the
+				 * card, and the corpus label for Stage 0. See `bodyLang.ts`;
+				 * the UI locale is the fallback and nothing more.
+				 */
+				bodyLang: bodyLangFrom([whatHappened, whyItMattered], getLocale()),
 				media: attached ? [attached.args] : []
 			});
 

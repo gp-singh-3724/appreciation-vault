@@ -187,12 +187,18 @@ class AppVaultHost internal constructor(
     /**
      * What the owner has just changed, before the query it changes has come back around.
      *
-     * Not a cache: the flows below are still the source of truth. These two maps exist because
+     * Not a cache: the flows below are still the source of truth. This map exists because
      * `hidden` has no read path — `selectByAuthor` and `selectArchived` are both filtered — so a
      * person the owner has just hidden would otherwise show as unchanged until the next sync.
+     *
+     * **There is deliberately no twin for the unprompted switch.** There used to be, and it was
+     * the bug: `surfaceable_unprompted_default` was never written, so the only record of the
+     * owner's choice was this map, and the switch read ON again after every process death while
+     * the items underneath stayed off. That switch now reads the relationship row, which is
+     * written (`setPersonSurfaceable`), so a map in front of it could only ever hide a write that
+     * failed.
      */
     private val placements = mutableStateMapOf<String, Visibility>()
-    private val surfaceable = mutableStateMapOf<String, Boolean>()
 
     /** What the screens render. Recomposes when any of the state above moves. */
     val content: VaultContent
@@ -293,12 +299,34 @@ class AppVaultHost internal constructor(
         val repo = repository ?: return
         scope.launch {
             val at = clock.now()
-            val candidates = repo.surfacingCandidates(at)
+            // The person switch applies here too, and it has to be applied in this class: the
+            // candidate projection carries `author_surfaceable_default` but does not filter on it,
+            // because the filtering is `SurfacingEngine.isEligible`'s — and this path deliberately
+            // does not go through the engine.
+            //
+            // **Why a prompted ask honours it.** The switch's own copy is *"their words only ever
+            // appear because you opened them"*. Opening **them** is `readPerson`, reached from
+            // their name; this is "serve me one", which is not opening them. So a silenced author
+            // is out of the pool, and their words stay exactly as reachable as the sentence
+            // promises: by going to that person on purpose.
+            //
+            // It also closes the hole the per-item fan-out leaves. Silencing somebody writes
+            // per-item consent across the items they have sent *so far*, so without this a
+            // screenshot of theirs imported afterwards — consent untouched at the column default —
+            // would come straight back into this pool.
+            val candidates = repo.surfacingCandidates(at).filter { it.relationshipSurfaceableDefault }
             val chosen = pickOne(candidates)
                 // Nothing is marked surfaceable — every item's author asked not to be shown
                 // unprompted, or this vault predates the flag. The owner still asked, so the
                 // reader gets the most recent readable item rather than an empty card.
-                ?: repo.readingOrder.first().firstOrNull()
+                //
+                // **With the silenced people left out.** The per-item flag is the contributor's;
+                // the person switch is the OWNER's, and falling back past it would serve exactly
+                // the person they chose not to be shown — which on this screen, at this hour, is
+                // the cruelty `IDEA.md` §6.2 is written about. `readableFromUnsilencedAuthors`
+                // comes back empty only when every author is silenced, which is the one state
+                // where an empty card is the honest answer.
+                ?: repo.readableFromUnsilencedAuthors().firstOrNull()
             val card = chosen?.let { cardFor(it) }
             thread = ReaderThread(
                 title = card?.attribution,
@@ -689,15 +717,42 @@ class AppVaultHost internal constructor(
         }
     }
 
-    /** The bereavement and estrangement control, per item, for one person's items. */
+    /**
+     * The bereavement and estrangement control, per person.
+     *
+     * **The person switch is a ceiling**: `Relationship.surfaceable_unprompted_default`. Per-item
+     * `Consent.surfaceable_unprompted` is a further restriction *beneath* it, never above — a
+     * per-item `true` cannot lift a ceiling that is down, and a ceiling that is up does not lift a
+     * per-item `false`. `SurfacingEngine.isEligible` holds both as `&&`-ed gates, so that is
+     * structural rather than a convention.
+     *
+     * The whole write is `VaultRepository.setPersonSurfaceable`, in one transaction, because the
+     * relationship row and the items have to move together: the relationship row is the only place
+     * the decision applies to what that person sends **later**, and the per-item rows are what the
+     * reader and the widget actually read. This used to be a fan-out over today's items plus an
+     * in-memory map, which meant the choice did not reach anything imported afterwards and the
+     * switch read ON again after every process death.
+     *
+     * No local map any more. The switch renders off the relationship row, which is the only thing
+     * that survives the process — a control whose displayed state can outlive its stored state is
+     * the defect, not the latency.
+     */
     fun setPersonSurfaceable(personId: PersonId, value: Boolean) {
         val repo = repository ?: return
-        scope.launch {
-            repo.itemsByAuthor(personId).first().forEach {
-                repo.setSurfaceableUnprompted(it, value)
-            }
-            surfaceable[personId.value] = value
-        }
+        scope.launch { repo.setPersonSurfaceable(personId, value) }
+    }
+
+    /**
+     * Block a contributor, and take their words out of the vault (`FEATURES.md` §4.6, Stage 1).
+     *
+     * The only irreversible thing the owner can ask for, and until now the only safety control
+     * with a schema, an RPC and a push path that **no screen could reach**. The screen confirms
+     * before calling this; everything about what it actually does is on
+     * `VaultRepository.blockPerson`.
+     */
+    fun blockPerson(personId: PersonId) {
+        val repo = repository ?: return
+        scope.launch { repo.blockPerson(personId) }
     }
 
     // ---------------------------------------------------------------------------------------
@@ -723,7 +778,7 @@ class AppVaultHost internal constructor(
         // screen reads this field today, so it is stated rather than guessed at.
         kind = RelationshipKind.CONTRIBUTOR,
         state = state,
-        surfaceableUnprompted = surfaceable[id.value] ?: surfaceableUnpromptedDefault,
+        surfaceableUnprompted = surfaceableUnpromptedDefault,
         visibility = placements[id.value]
             ?: if (id.value in archivedAuthors) Visibility.ARCHIVED else Visibility.NORMAL,
     )
@@ -757,6 +812,9 @@ class AppVaultHost internal constructor(
             bodyLang = item.bodyLang,
             authoredByOwner = item.authoredByOwner,
             attribution = item.authorDisplayName,
+            // Carried so the reader's GROUND can route to this author's controls. Never rendered,
+            // and never on the card itself — see `ReaderScreen`.
+            authorPersonId = item.authorPersonId,
             occurredOn = item.eventDate?.let { OccurredOn(it, item.eventDatePrecision) },
             photo = photo?.let { photoRef(it) },
         )
@@ -1120,6 +1178,7 @@ fun rememberAppVaultActions(host: AppVaultHost): VaultActions {
             onReadPerson = host::readPerson,
             onSetPersonVisibility = host::setPersonVisibility,
             onSetPersonSurfaceable = host::setPersonSurfaceable,
+            onBlockPerson = host::blockPerson,
             // Dialling is `safety.CrisisBinding`'s, wired by `ui.vaultScreens` whenever the host
             // supplies no resources of its own — which it does not, on purpose.
             onCrisisResource = {},

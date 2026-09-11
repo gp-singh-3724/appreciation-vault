@@ -4,6 +4,8 @@ import com.example.vault.shared.db.VaultDatabase
 import com.example.vault.shared.model.ClientEventId
 import com.example.vault.shared.model.Item
 import com.example.vault.shared.model.ItemId
+import com.example.vault.shared.model.PersonId
+import com.example.vault.shared.model.RelationshipState
 import com.example.vault.shared.model.SurfacingEvent
 import com.example.vault.shared.model.Timestamp
 import com.example.vault.shared.model.TombstoneReason
@@ -146,12 +148,19 @@ class OutboxStore(
 }
 
 /**
- * Convenience constructors for the four deltas the M3 vault app can actually produce.
+ * Convenience constructors for the deltas the M3 vault app can actually produce.
  *
  * [observedStamp] is the item row's `updated_at_wire` as it stands in the transaction that queues
  * the delta — `selectObservedStamp` in `Item.sq` — and null only for a row the server has never
  * stamped. See [FieldDelta.observedStamp] for why it is the version, not the clock, that the
  * server is asked to compare against.
+ *
+ * The two RELATIONSHIP factories below carry no stamp, and that is not an omission. A stamp is
+ * what `push_item_fields(p_observed_at)` compares a delta against, and there is no equivalent on
+ * either relationship path: `block_contributor` is an idempotent action under the vault lock, and
+ * the `surfaceable_unprompted_default` PATCH is a plain column write (`SupabasePush.sendChange`).
+ * `relationship` also has no `updated_at_wire` column locally to read one from — `Party.sq` keeps
+ * only the millisecond `updated_at` a pull delivered.
  */
 internal fun itemVisibilityDelta(
     clientEventId: ClientEventId,
@@ -185,4 +194,54 @@ internal fun itemSurfaceableDelta(
     value = DeltaValue.OfBoolean(surfaceable),
     observedAt = observedAt,
     observedStamp = observedStamp,
+)
+
+/**
+ * A person's standing with this vault — the block.
+ *
+ * `SupabasePush.pushRelationshipState` turns a [com.example.vault.shared.model.RelationshipState]
+ * of `BLOCKED` into `public.block_contributor`, which is one action and not two: it sets the
+ * state, it stamps `blocked_at`, it sets `surfaceable_unprompted_default` to false, and it removes
+ * the person's items through `app.remove_item` so real tombstones are issued — all under the same
+ * vault lock. Every other state is the plain PATCH.
+ */
+internal fun relationshipStateDelta(
+    clientEventId: ClientEventId,
+    vaultId: VaultId,
+    personId: PersonId,
+    state: RelationshipState,
+    observedAt: Timestamp,
+): FieldDelta = FieldDelta(
+    clientEventId = clientEventId,
+    vaultId = vaultId,
+    target = DeltaTarget.OfRelationship(personId),
+    field = MutableField.RELATIONSHIP_STATE,
+    value = DeltaValue.OfRelationshipState(state),
+    observedAt = observedAt,
+    observedStamp = null,
+)
+
+/**
+ * The bereavement and estrangement control, per **person** —
+ * `Relationship.surfaceable_unprompted_default`.
+ *
+ * This is the ceiling the per-item delta above sits beneath. The two are separate fields on
+ * separate rows on purpose: the per-item one is about one message, this one is about everything
+ * that person has ever sent *and everything they send later*, which is the whole reason it cannot
+ * be expressed as a fan-out over today's items.
+ */
+internal fun relationshipSurfaceableDelta(
+    clientEventId: ClientEventId,
+    vaultId: VaultId,
+    personId: PersonId,
+    surfaceable: Boolean,
+    observedAt: Timestamp,
+): FieldDelta = FieldDelta(
+    clientEventId = clientEventId,
+    vaultId = vaultId,
+    target = DeltaTarget.OfRelationship(personId),
+    field = MutableField.RELATIONSHIP_SURFACEABLE_UNPROMPTED_DEFAULT,
+    value = DeltaValue.OfBoolean(surfaceable),
+    observedAt = observedAt,
+    observedStamp = null,
 )

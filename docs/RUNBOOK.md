@@ -41,6 +41,7 @@ footnote.
 | `/health` is 503 `stale_heartbeat` or `never_beat`, or it has gone quiet | §3 — the scheduler stopped |
 | Data is wrong, missing, or the database is gone | §4 — a restore |
 | "I can't get into my account" | §5 — somebody is locked out |
+| "Those messages are not mine", or a collection landed in the wrong vault | §5.6 — read the manifest before anything else |
 | A birthday was missed and nobody paged you | §3 first, then §2. A dead worker produces a perfectly clean error rate |
 
 If none of the above and nobody is affected right now: it is not 2am work. Go back to sleep.
@@ -94,9 +95,9 @@ select j.id            as job_id,
        (clock_timestamp() at time zone c.reveal_timezone)::date as their_today
   from app.scheduled_jobs j
   join public.collection c on c.id = (j.payload ->> 'collection_id')::uuid
- where j.job_type = 'reveal'          -- ALWAYS filter on job_type:
-   and j.state = 'needs_attention'    -- `reveal` and `notify.reveal` share a dedupe_key
- order by j.not_after;
+ where j.job_type = 'reveal'          -- ALWAYS filter on job_type: a database that
+   and j.state = 'needs_attention'    -- predates 0012 still holds cancelled
+ order by j.not_after;                -- notify.* rows under the same dedupe_key
 ```
 
 ### 2.2 Decide — one question
@@ -118,7 +119,7 @@ everyone who wrote. Move it, or talk to the organizer.
 -- Idempotent and guarded: if it somehow already revealed, this succeeds having done nothing.
 select app.execute_reveal('<collection_id>'::uuid);
 
--- Close the held job. Filter on job_type; notify.reveal carries the same dedupe_key.
+-- Close the held job. Filter on job_type: pre-0012 rows share this dedupe_key.
 update app.scheduled_jobs
    set state = 'done', last_error = 'released_by_operator', last_error_at = clock_timestamp()
  where job_type = 'reveal'
@@ -126,9 +127,22 @@ update app.scheduled_jobs
    and state = 'needs_attention';
 ```
 
-`app.execute_reveal` also enqueues `notify.reveal`, so the recipient is told, and
-`notify.moderation_outstanding` if the organizer had messages still unreviewed. You do not have
-to do anything else.
+**You are not finished, and nothing has been sent.** `app.execute_reveal` flips the collection to
+`revealed`, stamps `revealed_at` on every approved item, and notifies nobody — it enqueues nothing
+at all (0012 §1). There is no recipient channel in Stage 1: `public.person` holds no phone and no
+email, and the hand-off is deliberately human. The words are now readable by anyone holding the
+recipient's link, and **the organizer is the only person who can put that link in front of them.**
+
+So the last step is a message to the organizer — the person who raised this with you — saying it
+has revealed and they can hand it over now. Do not contact the recipient: you would be telling
+them about a surprise that is not yours to give (`STRATEGY.md` §3 decision 8), and you do not have
+an address for them anyway. Nothing is on a timer after this point; a hand-off an hour later is
+still the right day, which is the whole reason §2.2's question is about the day and not the hour.
+
+If `execute_reveal` reported `outstanding` above zero, say that too: those messages are still
+pending the organizer's read, they are not lost, and each one reaches the recipient the moment it
+is approved (`t_item_reveal_late_approval`). `collection.moderation_outstanding_at` is the record,
+and it is the only record — there is no queue row to chase.
 
 *Verified on a scratch database:* a reveal job whose `not_after` had passed was swept to
 `needs_attention` by one `app.tick()`, the collection stayed `scheduled` with nothing revealed,
@@ -529,9 +543,18 @@ select app.adopt_person('<person_id>'::uuid, 'code_redeemed', true);
 Expect `{"ok": true, "reason": "adopted", ...}`. Two refusals you may see:
 
 - `account_not_empty` — the account they signed in with already holds a vault with content. **The
-  operation refuses, and it is right to.** Merging two histories is destructive and irreversible,
-  and this product's whole promise is that nothing is lost. Have them sign in with an address they
-  have not used here before and repeat.
+  operation refuses, and it is right to.** `adopt_person` moves a *binding*; it has no way to
+  merge two vaults, and doing it by hand is what §5.6 exists to stop you doing.
+  **Do not tell them to make a second account.** Two live vaults for one human is the failure this
+  product spent 0010 and `FEATURES.md` §3.2 avoiding, and a year later neither of them is
+  findable. Two right answers instead:
+  - if what they are holding is a *collection* that should land in the vault they already have —
+    the ordinary case, and the whole of Door B — that is the consented join, not a recovery. Send
+    them back to the claim page signed in as themselves and let them answer the question it asks.
+    §5.6.
+  - if it is genuinely their *old vault* they are trying to reach and they happen to have signed
+    in with an account that has content in it, have them repeat from an account that does not.
+    That is a browser-session problem, not an instruction to live in two accounts.
 - `claimed_by_other` — only possible via `claim_vault`, which may never displace. If a *recovery*
   needs to displace, that is the `true` above.
 
@@ -577,7 +600,321 @@ That is not a lost vault: everything re-downloads on the next sign-in on a new d
 server copy is the durable one. Say it in that order — "your vault is fine, the phone's copy is
 just gone" — because the first thing they will hear is the word "lost".
 
+### 5.6 A collection was joined into the wrong vault
+
+**Symptom:** "those messages aren't mine." "My cousin clicked the link and now it's on her
+account." An organizer says the collection page reads *claimed by* an address that is not the
+recipient's. Or the recipient claims and finds fourteen messages they have never seen.
+
+**Read §5.3's last two paragraphs before you touch anything.** The one time this product destroyed
+content, it was an emptiness check written by hand — a list of tables that was one table short —
+and what it destroyed was a lone photo in an account somebody had signed into once. That check is
+now generated from `pg_constraint` precisely because a person in a hurry cannot be trusted to
+remember fourteen foreign keys. **A cross-vault move is that same operation with the safety catch
+off**: it touches content, in two vaults, one of which belongs to a third party who did nothing
+wrong. Nothing here is 2am work. A joined collection is not lost — it is in the wrong vault, and
+it is still there in the morning, when you are awake.
+
+#### What a join is
+
+`FEATURES.md` §3.2, Door B. A person claims a collection with an account that **already holds a
+vault here**. Before the two doors that raised `AV004 account_not_empty` and dead-ended. Now the
+claim page asks them a question — *"These 14 messages were collected for you. Add them to your
+vault?"*, the count and the occasion, never a word of the messages — and only on an explicit yes
+does the collection move into the vault they already own.
+
+Two database calls, and the difference between them is the whole design:
+`public.claim_join_preview(p_reveal_token)` **moves nothing, spends nothing and writes nothing** —
+it exists to render one sentence and one button, and calling it and walking away leaves the link
+exactly as usable as it was. `public.claim_join(p_reveal_token, p_resealed)` is the second,
+deliberate act: it re-parents the items onto the caller's vault, writes the manifest and spends
+the link, in one transaction. The caller's own vault **keeps its id** — it is the
+collection-minted vault that is emptied and left behind — which is why the person's existing
+device resyncs instead of re-downloading a stranger's vault.
+
+Three things follow that matter to you at 2am:
+
+- **It is never automatic.** If somebody is sitting in a vault they should not be in, a human
+  answered yes. That is by design: everyone who already holds a vault here is an organizer or a
+  self-seeder, which is to say exactly the people standing in the WhatsApp group the link was
+  pasted into. An automatic join would have served the leaker and spent the link silently.
+- **It is logged as a manifest** in `public.recovery_event`, and the manifest is what makes it
+  reversible.
+- **The link is still spent.** "Claimed once" means *ever adopted*, per the audit trail, not
+  "currently bound" (0010's header; `tests/06` TEST 25). Undoing a join does **not** hand the link
+  back its claim authority, and it must not — that rule is what stops a leaked link stealing a
+  vault after the fact. A recipient who needs in after an undo comes in through a fresh link the
+  organizer mints, or through §5.3.
+
+#### Rule 0: you cannot do this in `psql`
+
+`pgcrypto` ships no AEAD, so **Postgres cannot open or seal an item body at all** (`0006`'s
+header says so at the top and it is the reason the crypto lives in TypeScript). The body envelope's
+AAD binds **(vault_id, item_id, key_version)**, so:
+
+> `update public.item set vault_id = …` **does not move an item.** It produces rows that will
+> never decrypt again, in someone's private vault, and nothing fails until the day that person
+> taps the card.
+
+There is exactly one reversal and it is a program: it opens each body under the vault it is in and
+re-seals it under the vault it is going to, with a fresh `body_key_version`, and it verifies what
+it wrote before it commits. **If you find yourself about to type an `UPDATE` against
+`item.vault_id`, `item.body_sealed`, `item.body_key_version`, `media_object.vault_id` or
+`item_media.vault_id`, stop.** That is the §5.3 photo, at scale.
+
+**Today, nothing is sealed — and that is a trap, not a reprieve.** `create_collection` provisions
+no vault key and `submit_contribution` writes plaintext `body` jsonb, so on this deployment every
+`body_sealed` is null, `claim_join`'s `sealed_count` is 0, and a re-parent really would be enough.
+The day the reseal pass of `TECH.md` §6 runs, that stops being true for every row it touches, and
+nothing in the schema will remind you. So: **check `sealed` in the 5.6.1 query before you believe
+any of this is simple**, and never write a procedure that assumes zero. `web/src/lib/server/
+recovery/reseal.ts` is the module that does it properly and its header is worth the four minutes.
+
+#### 5.6.1 Look — read the manifest, change nothing
+
+The manifest is a `recovery_event` row. Ids and counts, no name and no content, like every other
+row in that table.
+
+```sql
+-- Everything that has ever happened to this person's bindings, joins included.
+select id, kind, occurred_at, actor_auth_user_id, prior_auth_user_id,
+       released_person_id, link_id, manifest
+  from public.recovery_event
+ where person_id = '<person_id>'
+ order by occurred_at desc;
+```
+
+```sql
+-- Just the joins, newest first, across the whole database. Use this when all
+-- you have been given is "it went to the wrong place".
+select id, person_id, occurred_at, actor_auth_user_id, manifest
+  from public.recovery_event
+ where kind in ('collection_joined', 'collection_join_undone')
+ order by occurred_at desc
+ limit 50;
+```
+
+A manifest names, at minimum: the **collection**, the **from-vault**, the **to-vault**, the
+**key_version** the items were sealed under on arrival, and the **item count** at the moment of
+the move. `\d public.recovery_event` settles whether the implementation put those in a `manifest`
+jsonb or in discrete columns; the field names are the same either way, so adjust the projection
+and not the reasoning.
+
+Then confirm the rows are where the manifest says they are. `item.collection_id` is what
+identifies every row the join touched, and it survives the move — that is the entire reason the
+undo is possible:
+
+```sql
+select i.vault_id, count(*) as items, min(i.created_at), max(i.created_at),
+       count(*) filter (where i.body_sealed is not null) as sealed,
+       array_agg(distinct i.body_key_version) as key_versions
+  from public.item i
+ where i.collection_id = '<collection_id>'
+ group by i.vault_id;
+```
+
+One row means everything is in one place. Two rows means a previous move was partial — **stop and
+do not run another one**; reconcile by hand-checking which ids are where before anything else.
+
+And what else travelled with them:
+
+```sql
+-- Media and the join rows that carry it.
+select m.vault_id, count(*) from public.media_object m
+  join public.item_media im on im.media_id = m.id
+  join public.item i        on i.id = im.item_id
+ where i.collection_id = '<collection_id>' group by 1;
+
+-- The contributors' relationship rows, per vault.
+select r.vault_id, count(*) from public.relationship r
+ where r.person_id in (select distinct i.author_person_id from public.item i
+                        where i.collection_id = '<collection_id>')
+ group by 1;
+
+-- Where the collection itself now points.
+select id, state, recipient_person_id, recipient_vault_id, organizer_person_id
+  from public.collection where id = '<collection_id>';
+```
+
+#### 5.6.2 Decide — three questions, in this order
+
+1. **Which case is this?** A *wrong claim* — somebody who is not the recipient answered yes — is
+   an undo. A *changed mind* — the right person joined and would rather the collection sat
+   separately — is also an undo, and is the easier conversation. "I want the messages but not on
+   this account" is neither: that is §5.3, a binding move, and nothing needs to cross vaults.
+2. **Has the destination vault changed since the join?** The undo moves back exactly what the
+   manifest names. It cannot unsay a block, it cannot recover an item somebody deleted in the
+   meantime, and it cannot reach an export somebody has already downloaded. Check before you
+   promise anything:
+   ```sql
+   select count(*) filter (where reason = 'blocked_contributor')  as blocked,
+          count(*) filter (where reason = 'owner_deleted')        as deleted,
+          max(deleted_at)
+     from public.tombstone
+    where vault_id = '<to_vault_id>' and deleted_at > '<join occurred_at>';
+   ```
+   A non-zero `blocked` here is the §4.6 safety control having fired inside the wrong vault, and
+   those items are **gone** — deleted rows, contentless tombstones. Say so plainly rather than
+   discovering it after the undo.
+3. **Is the person on the other side of this in the loop?** The from-vault side is usually a
+   recipient who has not signed in and knows nothing. The to-vault side is a real human whose
+   private vault is about to have fourteen rows taken out of it. Tell them first; do not undo and
+   then explain.
+
+#### 5.6.3 Undo it
+
+The reversal is the operator call listed in §7.1. It takes the **manifest row's id** — not a
+collection id, not a pair of vault ids — so that the thing it reverses is the thing that was
+actually recorded, and so that running it twice is a no-op rather than a second move.
+
+```sh
+# Confirm what is actually deployed here before you build a command around it.
+# Nothing back means the join is not deployed in this database and you are
+# pointed at the wrong environment.
+psql "$AV_DB_URL" -c "\df+ public.*join*"
+```
+
+**Which of two shapes you are in is decided by `sealed` from 5.6.1.**
+
+- `sealed = 0` — every body is plaintext `jsonb`, which is every deployment until the reseal pass
+  of `TECH.md` §6 runs. The reversal is a re-parent inside one transaction and lives entirely in
+  the database.
+- `sealed > 0` — the reversal must open and re-seal, so it runs through the same
+  application-side path the join used (`web/src/lib/server/recovery/reseal.ts`, with the vault
+  ids swapped). **A database-only undo is wrong here and will not say so.** If the deployed
+  function is the SQL-only one and `sealed > 0`, do not run it: that is the moment to stop, and
+  the fix is code, not a faster hand.
+
+Run it against the manifest id from 5.6.1. What it must do, and what you should see it report:
+
+- every item with that `collection_id` opened under the to-vault context and **re-sealed** under
+  the from-vault's active DEK, with `vault_id`, `body_sealed` and `body_key_version` written
+  together;
+- `item_media`, `media_object` and each author's `relationship` row moved back with them;
+- `collection.recipient_person_id` / `recipient_vault_id` pointed back;
+- stamps allocated by `app.stamp()` in **both** vaults, and tombstones written in the to-vault, so
+  the device that is currently holding those rows learns they are gone rather than keeping a copy
+  for ever (`TECH.md` §5.1, §5.2);
+- a `collection_join_undone` row in `recovery_event` carrying the manifest id it reversed.
+
+It is idempotent in the sense every other write in this document is: re-running it after a
+completed undo finds nothing to move and says so. It is **not** safe to run two of them
+concurrently — do one, check it, then the next.
+
+#### 5.6.4 Check afterwards
+
+```sql
+-- 1. Everything is in one vault again, and it is the right one.
+select vault_id, count(*) from public.item
+ where collection_id = '<collection_id>' group by 1;
+
+-- 2. The integrity check that actually matters, and it reads no content:
+--    no item may be sealed under a key version that does not exist for the
+--    vault it is now in. A row here is a body that will never open again.
+select i.id, i.vault_id, i.body_key_version
+  from public.item i
+  left join app.vault_key k
+         on k.vault_id = i.vault_id and k.version = i.body_key_version
+ where i.body_sealed is not null and k.vault_id is null;
+
+-- 3. The undo is in the audit trail.
+select id, kind, occurred_at, manifest from public.recovery_event
+ where kind = 'collection_join_undone' order by occurred_at desc limit 5;
+
+-- 4. The claim is still spent — the link cannot be used again.
+select l.id, l.kind, l.claimed_at, l.revoked_at
+  from public.recipient_link l where l.collection_id = '<collection_id>';
+```
+
+Query 2 must return **zero rows**. It is the one check that catches a hand-written move, a
+half-finished one, or a DEK rotation that landed mid-undo, and it costs nothing to run. Run it
+again the next morning.
+
+Know what it is worth, though: while every `body_sealed` is null it is *vacuously* empty and has
+proved nothing. Compare the `sealed` count from 5.6.1 before and after — if both are zero, query 1
+is your evidence and query 2 is a habit you are keeping for the day it starts biting.
+
+Then the client side. The to-vault's owner has a device holding rows that no longer exist; the
+tombstones are what remove them on the next sync. If a device is visibly stale after that —
+messages still showing that are not in the database — bump the vault's sync epoch and let it
+full-resync rather than reasoning about a cursor:
+
+```sql
+update public.vault set sync_epoch = sync_epoch + 1 where id = '<to_vault_id>';
+```
+
+#### 5.6.5 What to tell people
+
+**The person whose vault it passed through.** They are the one owed the fullest explanation, and
+they did nothing wrong — a screen asked them a question and they answered it. Say what moved, that
+it has moved back, that nothing of *theirs* was touched, and that you did not read anything. Do not
+tell them how many messages it was or who wrote them; it is not their information any more.
+
+**The recipient.** Lead with the words being safe, then the mechanics: *"They are all there, and
+they are yours. Nobody deleted anything."* Then the link: the one they were sent cannot be used
+again, so the organizer mints them a fresh one — that is one message to the organizer, not a
+support project. If items were blocked away inside the wrong vault, say the number and say it is
+not recoverable; do not let them find that out later.
+
+**The organizer.** They are the only person who knows who the recipient actually is, which is the
+whole reason the collection page shows *claimed by \<email\>*. Ask them to check it after the new
+link is claimed.
+
+**What you must not say** — the same rules as §5.4, plus one. Never *"we merged the accounts"*:
+nothing was merged, one collection moved and one vault released. And never imply the join happened
+by itself. It did not; somebody said yes, and the honest sentence is that the product asked a
+question at a moment when the wrong person was holding the link.
+
 ---
+
+## 5A. A collection joined the wrong vault
+
+`claim_join` moves a collection's messages into a vault the claimant already had. It is the one
+operation in this product that moves someone's words between vaults, so it is the one that has a
+way back.
+
+**When you need this.** Someone claimed a gift into the wrong account — usually because the
+reveal link reached them on a phone signed in as somebody else in the family. They will describe
+it as "the messages went into my husband's vault".
+
+**What the join recorded.** One row in `recovery_event`, kind `collection_joined`, carrying
+`collection_id`, `from_vault_id`, `to_vault_id` and a `manifest` of every item id it moved with
+the `key_version` each was sealed under. That row is the whole truth about the move; without it
+there is no undo, which is why `claim_join` writes it in the same transaction as the move.
+
+```sql
+select id, at, collection_id, from_vault_id, to_vault_id,
+       jsonb_array_length(manifest -> 'items') as items
+  from recovery_event
+ where kind = 'collection_joined'
+ order by at desc limit 20;
+```
+
+**Putting it back.**
+
+```sql
+select public.undo_collection_join(p_event_id := '<the event id>');
+```
+
+Service-role only. It restores exactly the rows the manifest names to `from_vault_id` and nothing
+else, writes a `collection_join_undone` event, and is a no-op if replayed. If any item was sealed,
+pass `p_resealed` the same way `claim_join` takes it — ciphertext under the DESTINATION of the
+undo (i.e. the original vault) at its ACTIVE key version. A partial set aborts the whole undo.
+There is no half-way state, by construction.
+
+**What to check afterwards.** The item count in the original vault is back to what it was; the
+claimant's own items are untouched (the manifest names only what moved); and the reveal link is
+still spent — undoing the move does not un-claim the person, because `claim_vault`'s one-shot
+rule is keyed on the audit trail and not on where the rows currently live. If the right person
+now needs to claim, that is §5.3, not this.
+
+**What to tell them.** That the messages are back where they were, that nothing was lost, and
+that the person who wrote each one is unchanged. Do not describe it as a deletion; nothing was
+deleted.
+
+**Read §5.3 before you do any of this.** That section exists because a lone photo was once
+cascaded away by a hand-written emptiness list. The manifest is what makes this operation
+different — it is a list the database wrote, not one a person reconstructed at 2am.
 
 ## 6. Backups: what runs, and what only exists
 
@@ -666,10 +1003,35 @@ select e.released_person_id, v.id as vault_id, e.occurred_at
  order by e.occurred_at desc;
 ```
 
+**A consented join (§5.6) releases one too** — the person row and now-empty vault that
+`create_collection` minted for the recipient, once the collection has moved into the vault that
+person already owned. Same rule, and one extra reason not to sweep in a hurry: if a join is ever
+undone, that pair is where the collection goes back to. Leave released rows alone for at least as
+long as a support conversation could still be open.
+
 Leaving them costs a row each and nothing else, which is the recommendation. If you do sweep one,
 delete the vault first and the person second (`vault.owner_person_id` is `ON DELETE RESTRICT`),
 and re-run the query above afterwards rather than by hand. Do not make this a cron job: an
 automated process that deletes person rows is the exact shape of the bug this design removed.
+
+**Surfacing telemetry, and what it means that you can read it.** `public.surfacing_event` is the
+one table in this schema whose rows exist only to be analysed: `vault_id`, `item_id`, `channel`,
+`outcome`, `occurred_at`. No content, ever — but these four facts about a private moment *do* reach
+a server you can read, which is why the Play Data safety form has to declare app interactions and
+why the table must never grow a column saying *why* something surfaced (`STRATEGY.md` §3 decision 9
+refuses that inference with a sensor; it must not be made by schema either). There is **no
+retention job** in Stage 1 and that is a decision, not an omission: the pilot is 12–50 people, the
+corpus is small enough to reason about by hand, and an automated delete here would be another cron
+job touching vault-scoped rows. Watch the size instead, and revisit when the widget ships:
+
+```sql
+select channel, outcome, count(*), min(occurred_at), max(occurred_at)
+  from public.surfacing_event group by 1, 2 order by 3 desc;
+```
+
+If it ever needs pruning, prune by age only, leave the most recent row per vault alone, and write
+it down here first. The device-side ledger that feeds these pushes has its own retention rule on
+the client; this paragraph is about the server copy only.
 
 ---
 
@@ -682,13 +1044,14 @@ All of these are `service_role` / superuser, all idempotent, all safe to re-run.
 | Call | Does |
 | --- | --- |
 | `app.tick(worker, limit)` | one poll: reap, sweep `not_after`, claim and run |
-| `app.execute_reveal(collection_id)` | reveal now; no-op if already revealed or cancelled |
+| `app.execute_reveal(collection_id)` | reveal now; no-op if already revealed or cancelled. Enqueues nothing and notifies nobody — §2.3 |
 | `app.reveal_late_approvals(collection_id)` | reveal items approved after the reveal |
 | `app.reap_leases()` | return expired leases to `pending` |
 | `app.sweep_not_after()` | hold jobs past their window for a human |
 | `app.recompute_reveal_instants()` | re-derive `reveal_at` from the intent against today's tzdata |
 | `app.record_heartbeat(name)` | beat, and enqueue the next beat |
 | `app.adopt_person(person_id, kind, may_displace)` | the manual account repair of §5.3 |
+| `…undo_collection_join(recovery_event_id)` | reverse a consented join — §5.6. **Not idempotent under concurrency**: one at a time, and check §5.6.4 in between. Confirm the exact name with `\df+ *undo_collection_join*`; it re-seals bodies, so it is a program and not a statement you can write yourself (§5.6 rule 0) |
 
 ### 7.2 Job states
 
@@ -705,6 +1068,21 @@ All of these are `service_role` / superuser, all idempotent, all safe to re-run.
   it is commit-ordered per vault. `TECH.md` §5.1. Never "fix" it to `now()`; that reintroduces a
   cursor that silently skips a committed message forever.
 - **A tombstone carries no content.** Only `(id, vault_id, deleted_at, updated_at, reason)`.
+- **`item.body_key_version` lower than its vault's `active` key version.** Normal: a DEK rotation
+  re-seals in batches and every item is on the old version until its own batch runs (`0006`). What
+  is *not* normal is a version that does not exist for that vault at all — that is §5.6.4 query 2,
+  and it means a body will never open again.
+- **Two items in one vault with different `collection_id`s.** Also normal, as of 2026-09-11: a
+  person has one vault and collections land in it (`FEATURES.md` §3.2). A vault holding two
+  collections is the product working, not a merge that went wrong.
+- **`due_now` on `scheduler_health` is 0 in steady state, and that is the point.** Until 0012 every
+  reveal left two rows in the queue that nothing could run, so `due_now` and `overdue` only ever
+  rose and the one dashboard `TECH.md` §7.1 says to watch above all others was always non-zero. It
+  is now honest: a number above zero means jobs really are waiting, and `overdue` above zero for
+  more than a few minutes means nothing is polling (§3). `app.enqueue_job` refuses a job type no
+  handler claims (22023), so the queue cannot silently re-acquire permanent residents — which also
+  means adding a job type is two edits: `app.internal_job_types()` or `app.worker_job_types()`, and
+  a handler in `app.run_job` or the worker.
 - **A downloaded export can contain ciphertext, and the page says so.** Once 0006 has resealed a
   vault, `item.body` is null and `item.body_sealed` holds the message; `export_vault` carries both
   columns, so the file has ciphertext in it. 0006's `public.open_for_export()` exists for this

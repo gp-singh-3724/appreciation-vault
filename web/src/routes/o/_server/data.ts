@@ -65,9 +65,9 @@ export interface Collection {
 export interface ContributedMessage {
 	readonly id: string;
 	/**
-	 * Null when the database will not disclose the contributor's name to the
-	 * organizer. See the note on `listMessages` — this is a real gap today and
-	 * the UI is written to survive it rather than to pretend.
+	 * The contributor's own name, since 0011 §1. Still null when the database
+	 * will not disclose it — see the note above `ITEM_COLUMNS`; the UI is written
+	 * to survive that rather than to invent a name.
 	 */
 	readonly authorName: string | null;
 	readonly promptId: string;
@@ -281,6 +281,122 @@ export async function getCollection(
 	return rows[0] ? toCollection(rows[0]) : null;
 }
 
+/**
+ * Whether this person is the ORGANIZER of this collection, asked of the
+ * database rather than inferred from a row coming back.
+ *
+ * Two policies select from `collection` (0002): `collection_select_organizer`,
+ * and `collection_select_recipient` for a recipient whose collection has
+ * revealed or was never a surprise. Anything that is the organizer's alone has
+ * to say which one it means — `getCollection` returning a row does not.
+ * `organizer_person_id` is in the SELECT grant, so this is one filtered read
+ * and the filter is the answer.
+ */
+export async function organizes(
+	context: RestContext,
+	collectionId: string,
+	personId: string
+): Promise<boolean> {
+	const rows = await select<{ id: string }>(
+		context,
+		'collection',
+		`select=id&id=eq.${collectionId}&organizer_person_id=eq.${personId}&limit=1`,
+		'collection.organizes'
+	);
+	return rows.length > 0;
+}
+
+/* ------------------------------------------------------------------------ */
+/* DOOR A — the people this organizer has already collected for               */
+/* ------------------------------------------------------------------------ */
+
+/**
+ * One person the SIGNED-IN organizer has collected for before.
+ *
+ * ── WHY THIS IS A LIST AND NOT A LOOKUP ────────────────────────────────────
+ *
+ * `0008 §4` deliberately closed the door that let a collection be created
+ * against an existing vault id, and this must not reopen it. So the shape of
+ * this feature is the shape of its security argument:
+ *
+ *   * there is NO parameter. Not a name, not an id, not a page, not a prefix.
+ *     `my_past_recipients()` takes nothing and answers only about
+ *     `collection.organizer_person_id = app.current_person_id()`.
+ *   * the organizer therefore learns exactly what they already knew — who they
+ *     have collected for — and a request they could forge tells them nothing
+ *     they could not already read off their own /o home list.
+ *   * there is no search, no autocomplete and no "enter a vault id" field
+ *     anywhere in the UI, and `create_collection` re-verifies the scope itself
+ *     rather than trusting the id that comes back up from the form.
+ *
+ * The `vaultId` is here because the collection lands in it; it is the same id
+ * the organizer's own collection page already carries for a recipient they
+ * created (`Collection.recipientVaultId`), so it is not a new disclosure.
+ */
+export interface PastRecipient {
+	readonly personId: string;
+	readonly displayName: string;
+	/** Their zone as it was last set. Offered as the default, never forced. */
+	readonly timezone: string;
+	readonly locale: string;
+	readonly vaultId: string;
+	/** The day of the last collection for them, for "last year's birthday". */
+	readonly lastRevealLocalDate: string | null;
+}
+
+interface PastRecipientRow {
+	person_id?: string;
+	display_name?: string;
+	timezone?: string;
+	locale?: string;
+	vault_id?: string;
+	last_reveal_local_date?: string | null;
+}
+
+/**
+ * The organizer's own past recipients, newest first.
+ *
+ * An empty array is the honest answer to three different things, and all three
+ * must render identically — the option simply does not appear:
+ *
+ *   * a first-time organizer, who has none;
+ *   * a deployment whose schema predates the migration (PGRST202), so the
+ *     one-collection-per-person world is still the only one that exists;
+ *   * the database refusing for any other reason, which must never take the
+ *     "start a collection" screen down with it. Door A is an offer, not a
+ *     dependency, and /o/new works without it exactly as it always has.
+ */
+export async function listPastRecipients(context: RestContext): Promise<PastRecipient[]> {
+	let rows: PastRecipientRow[];
+	try {
+		rows = await rpc<PastRecipientRow[] | null>(
+			context,
+			'my_past_recipients',
+			{},
+			'collection.past_recipients'
+		).then((value) => value ?? []);
+	} catch (error) {
+		if (error instanceof RestError) return [];
+		throw error;
+	}
+	return rows
+		.filter(
+			(row): row is Required<Pick<PastRecipientRow, 'person_id' | 'display_name' | 'vault_id'>> &
+				PastRecipientRow =>
+				typeof row.person_id === 'string' &&
+				typeof row.display_name === 'string' &&
+				typeof row.vault_id === 'string'
+		)
+		.map((row) => ({
+			personId: row.person_id,
+			displayName: row.display_name,
+			timezone: typeof row.timezone === 'string' ? row.timezone : 'UTC',
+			locale: typeof row.locale === 'string' ? row.locale : 'en',
+			vaultId: row.vault_id,
+			lastRevealLocalDate: row.last_reveal_local_date ?? null
+		}));
+}
+
 export interface NewCollection {
 	readonly recipientName: string;
 	/** IANA name. The reveal fires in THIS zone, not the organizer's. */
@@ -292,6 +408,18 @@ export interface NewCollection {
 	/** A local date in the recipient's zone; the database turns it into an instant. */
 	readonly deadlineLocalDate: string | null;
 	readonly surprise: boolean;
+	/**
+	 * DOOR A. When set, this collection lands in the vault that person ALREADY
+	 * has instead of minting a fresh person and a fresh vault — the year-two
+	 * birthday `STRATEGY.md` §3 calls the whole wedge. Null is the original
+	 * behaviour, unchanged.
+	 *
+	 * Only ever a `personId` this organizer's own `listPastRecipients()` just
+	 * returned. The caller checks that before sending it, and
+	 * `create_collection` checks it again against `organizer_person_id`; neither
+	 * check is the other's excuse.
+	 */
+	readonly recipientPersonId: string | null;
 }
 
 /**
@@ -365,26 +493,52 @@ export interface NewCollection {
  * the same reason the reveal is: sending an instant from a browser bakes in
  * whatever that browser believed the offset was, which is not the recipient's
  * zone and is not necessarily right on the day.
+ *
+ * ── SINCE DOOR A: a ninth, DEFAULTED argument ──────────────────────────────
+ *
+ * `p_recipient_person_id uuid default null`. Null is the function quoted above,
+ * unchanged. Non-null is the year-two birthday: the function must re-verify
+ * that a collection exists with `organizer_person_id = app.current_person_id()`
+ * AND `recipient_person_id = p_recipient_person_id` — raising 42501 otherwise —
+ * and then reuse that person's EXISTING vault, inserting no person and no vault.
+ * `p_recipient_name` is ignored in that branch: renaming a third party's person
+ * row from a form field is not something an organizer may do by accident.
+ *
+ * That check is the entire security argument for Door A, and it lives in SQL
+ * because SQL is the only tier a POST cannot go around.
  */
 export async function createCollection(
 	context: RestContext,
 	input: NewCollection
 ): Promise<string> {
-	return await rpc<string>(
-		context,
-		'create_collection',
-		{
-			p_recipient_name: input.recipientName,
-			p_recipient_timezone: input.recipientTimezone,
-			p_recipient_locale: input.recipientLocale,
-			p_occasion: input.occasion,
-			p_reveal_local_date: input.revealLocalDate,
-			p_reveal_local_time: input.revealLocalTime,
-			p_deadline_local_date: input.deadlineLocalDate,
-			p_surprise: input.surprise
-		},
-		'collection.create'
-	);
+	const args: Record<string, unknown> = {
+		p_recipient_name: input.recipientName,
+		p_recipient_timezone: input.recipientTimezone,
+		p_recipient_locale: input.recipientLocale,
+		p_occasion: input.occasion,
+		p_reveal_local_date: input.revealLocalDate,
+		p_reveal_local_time: input.revealLocalTime,
+		p_deadline_local_date: input.deadlineLocalDate,
+		p_surprise: input.surprise
+	};
+	/*
+	 * DOOR A, SENT ONLY WHEN IT IS USED.
+	 *
+	 * PostgREST resolves an RPC by the SET of argument names it is given, so
+	 * naming `p_recipient_person_id` unconditionally would turn every ordinary
+	 * collection into a PGRST202 on any deployment whose schema predates the
+	 * migration. Omitting it keeps the original eight-argument signature the
+	 * one that matches, which is what makes this file deployable ahead of the
+	 * migration and behind it.
+	 *
+	 * It can only ever be non-null when `listPastRecipients()` returned rows,
+	 * which itself requires the migration — so the two halves cannot get out of
+	 * step in the direction that breaks.
+	 */
+	if (input.recipientPersonId !== null) {
+		args.p_recipient_person_id = input.recipientPersonId;
+	}
+	return await rpc<string>(context, 'create_collection', args, 'collection.create');
 }
 
 /** Only the reveal intent, the deadline and surprise are organizer-writable (0002 GRANTs). */
@@ -624,29 +778,32 @@ interface ItemRow {
 }
 
 /*
- * KNOWN GAP, and it is a database one rather than a UI one.
+ * ATTRIBUTION. Closed by 0011 §1, which is where the reasoning lives.
  *
- * `app.person_visible` (0002) lets the caller see a person if it is themselves,
- * if that person contributes to a vault the CALLER OWNS, or if that person is a
+ * `app.person_visible` (0002) let the caller see a person if it was themselves,
+ * if that person contributed to a vault the CALLER OWNS, or if that person was a
  * party to a collection the caller organizes. A contributor to a collection the
- * caller organizes is none of those three: the vault belongs to the recipient,
- * not to the organizer. So the embed below resolves to null today and the
- * organizer moderates unattributed messages — which is workable but poor, since
- * knowing who wrote something is most of how a human judges it.
+ * caller organizes was none of those three — the vault belongs to the recipient,
+ * not to the organizer — so the embed below resolved to null on every card and
+ * the organizer performed the whole of the v1 safety check (FEATURES.md §4.6)
+ * without the one fact a human uses to judge a message. 0011 §1 adds the missing
+ * branch, scoped to items of a collection the caller organizes that have not
+ * revealed, so a name is visible on exactly the cards the organizer can still
+ * read and still decide (the same line 0008 §3 drew for the bodies).
  *
- * The fix is one more branch on that function, and it belongs to the database
- * area:
+ * `authorName` is STILL nullable and every surface still survives it: a
+ * deployment that has not applied 0011 answers null here, and so does an item
+ * whose author row has gone. Saying "their name is not shown to you" is honest;
+ * inventing "Anonymous" would be a claim about the message.
  *
- *   or exists (select 1
- *                from public.item i
- *                join public.collection c on c.id = i.collection_id
- *                join public.person o     on o.id = c.organizer_person_id
- *               where i.author_person_id = p_person_id
- *                 and o.auth_user_id = (select auth.uid()))
+ * Two things that do NOT follow from names being visible:
  *
- * Nothing on this side changes when it lands. Until then `authorName` is null
- * and every surface that shows a contributor is written to say so plainly
- * rather than to invent a name.
+ *  - Names are NOT unique and NOT de-duplicable by person id.
+ *    `submit_contribution` mints a fresh person row per submission on purpose
+ *    (0008 §2 — the alternative is an impersonation primitive on an
+ *    unauthenticated path). Anything that lists writers goes through
+ *    `_server/attribution.ts`, which says each name once.
+ *  - Nothing here becomes a count. The names are names (DESIGN.md §13).
  */
 const ITEM_COLUMNS =
 	'id,prompt_id,created_at,moderation_state,revealed_at,body,body_lang,' +
@@ -656,11 +813,18 @@ const ITEM_COLUMNS =
  * Every message in the collection, oldest first — the order they were written
  * in, which is the only order that is not a ranking.
  *
- * `withBodies` is false once the collection has revealed. FEATURES.md §4.6
- * gives the organizer review BEFORE the reveal; afterwards the messages are the
- * recipient's, and the organizer's job is done. The bodies are then not
- * requested at all, so they never cross the network — hiding them in the
- * template would leave them sitting in the SSR payload.
+ * WHAT COMES BACK IS ALREADY NARROWED BY THE DATABASE, and that is where the
+ * rule lives: `item_select_organizer` (0008 §3) is `collection_id is not null
+ * and revealed_at is null and app.organizes_collection(collection_id)`. So a
+ * message that has reached the recipient is not in this list at all, whatever
+ * the collection's state says, and a message still pending after the birthday IS
+ * — which is deliberate (TECH.md §7.1 rule 4) and is the whole of why the
+ * organizer can still approve it.
+ *
+ * `withBodies` is therefore about the SCREEN, not about authority: a screen with
+ * no reason to hold a stranger's message about their dead mother does not ask
+ * for one, because asking would leave it sitting in the SSR payload. Only
+ * /review asks.
  */
 export async function listMessages(
 	context: RestContext,

@@ -14,19 +14,33 @@
 	 *     no-store headers on this route are the rest of that story.
 	 *
 	 * WhatsApp gets a first-class affordance because that is where it goes.
+	 *
+	 * ── `shareHref` AND `shareLabel` ARE REQUIRED, AND THAT IS THE POINT ──
+	 *
+	 * This component used to default the href to `whatsappHref(recipientName,
+	 * url)` — the contributor invitation, written about the recipient in the
+	 * third person. The recipient's own link is shared from this same component,
+	 * and passing only a `shareLabel` silently sent her "I am putting together
+	 * something for Ananya's birthday… you do not need an account" as the one
+	 * sentence she reads before the ceremony. A default that is right on two
+	 * screens and a lie on the third is not a default; so every caller now says
+	 * what it sends and what the button says, and forgetting is a type error
+	 * rather than a message nobody proofread.
+	 *
+	 * `recipientName` is gone with it: nothing in here composes a sentence any
+	 * more, so nothing in here needs a name.
 	 */
 	import Button from './Button.svelte';
-	import { whatsappHref } from './words';
 
 	interface Props {
 		url: string;
-		recipientName: string;
-		/** Overrides the default invitation for the nudge case. */
-		shareHref?: string;
-		shareLabel?: string;
+		/** Where the share button goes. Required — see the note above. */
+		shareHref: string;
+		/** What the share button says. Required for the same reason. */
+		shareLabel: string;
 	}
 
-	let { url, recipientName, shareHref, shareLabel = 'Send it on WhatsApp' }: Props = $props();
+	let { url, shareHref, shareLabel }: Props = $props();
 
 	let copied = $state(false);
 	let copyFailed = $state(false);
@@ -52,7 +66,7 @@
 	<p class="url">{url}</p>
 
 	<div class="actions">
-		<Button variant="quiet" href={shareHref ?? whatsappHref(recipientName, url)} external>
+		<Button variant="quiet" href={shareHref} external>
 			{shareLabel}
 		</Button>
 		<button class="copy" type="button" onclick={copy}>

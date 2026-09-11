@@ -1,4 +1,20 @@
 <script lang="ts">
+	/**
+	 * Two people sign in here and they are not asking the same question.
+	 *
+	 * The organizer is asking what an account is for. The recipient — sent here
+	 * by "Keep these in the app" on the reveal, sometimes minutes after reading
+	 * what a dead parent wrote — is asking whether to hand an unknown maker her
+	 * mother's words, and the organizer's screen answers a question she did not
+	 * ask ("you only need an account to organise a collection") while leaving
+	 * hers unanswered.
+	 *
+	 * `data.forClaim` comes from the return-to the guard has just remembered. The
+	 * register for that branch is `AuthCopy.kt`'s: say what signing in ADDS, never
+	 * what not signing in costs — the messages are already hers and already
+	 * readable, and a sign-in screen that implies otherwise is the screen that
+	 * makes somebody believe they have lost a dead parent's words.
+	 */
 	import type { ActionData, PageData } from './$types';
 	import Screen from '$lib/components/organizer/Screen.svelte';
 	import Card from '$lib/components/organizer/Card.svelte';
@@ -26,9 +42,11 @@
 </svelte:head>
 
 <Screen
-	eyebrow="For the person collecting"
-	title="Sign in to set one up"
-	lede="You only need an account to organise a collection. The people you ask never do."
+	eyebrow={data.forClaim ? undefined : 'For the person collecting'}
+	title={data.forClaim ? 'Sign in to keep them' : 'Sign in to set one up'}
+	lede={data.forClaim
+		? 'An address, and a link we send to it. It is what lets these messages be yours on an account instead of only on a link somebody sent you.'
+		: 'You only need an account to organise a collection. The people you ask never do.'}
 >
 	{#if data.again}
 		<Note tone="marked">
@@ -73,10 +91,33 @@
 		</form>
 	</Card>
 
-	<Note tone="quiet">
-		Writing something for someone else needs no account at all — whoever sent you a link can
-		just open it.
-	</Note>
+	{#if data.forClaim}
+		<!--
+			The two things a person deciding this is entitled to know, neither of
+			which was said anywhere on the way in. The first was disclosed only in
+			the `claimed_by_other` failure branch of the claim page, which most
+			people never see; the second was not disclosed at all.
+		-->
+		<Note tone="quiet">
+			The person who organised this can see which address claimed the vault. That is on purpose
+			— they are the only one who can tell whether the link reached you or reached the wrong
+			person — and it is the one address this product ever shows to anybody.
+		</Note>
+		<Note tone="quiet">
+			Signing in does not take the link back. Anyone still holding it can still read what has
+			already been revealed; what an account adds is a way in that does not depend on finding
+			that message again.
+		</Note>
+		<Note tone="quiet">
+			And you never have to do this at all. The link keeps working either way — this is a second
+			way back to the same messages, not the way to them.
+		</Note>
+	{:else}
+		<Note tone="quiet">
+			Writing something for someone else needs no account at all — whoever sent you a link can
+			just open it.
+		</Note>
+	{/if}
 </Screen>
 
 <style>

@@ -310,6 +310,7 @@ private fun PersonBereaved() = VaultTheme {
         onSetVisibility = { _, _ -> },
         onSetSurfaceable = { _, _ -> },
         onReadTheirWords = {},
+        onBlock = {},
         onBack = {},
     )
 }
@@ -328,6 +329,7 @@ private fun PersonHuge() = VaultTheme {
         onSetVisibility = { _, _ -> },
         onSetSurfaceable = { _, _ -> },
         onReadTheirWords = {},
+        onBlock = {},
         onBack = {},
     )
 }

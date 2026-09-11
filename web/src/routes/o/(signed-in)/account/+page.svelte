@@ -158,6 +158,17 @@
 			app on this account. A handover code from the person who organised it does the same.
 		</Note>
 		<Button variant="quiet" href="/o/account/claim" wide>Keep these in the app</Button>
+		<!--
+			And once they are on the account, the account has to be a way BACK to
+			them — otherwise a recipient's only hold on them is still the link
+			somebody sent her months ago. The page behind this mints the web
+			reader's token from the session.
+		-->
+		<Note tone="quiet">
+			If that has already happened, you can read them in the browser from here — on any phone,
+			with no app.
+		</Note>
+		<Button variant="quiet" href="/o/account/claim/vault" wide>Open your messages</Button>
 		<Note tone="quiet">
 			And if you organised a collection and the person it is for has lost their link, you can
 			give them a code instead.

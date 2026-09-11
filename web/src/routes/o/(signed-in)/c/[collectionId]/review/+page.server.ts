@@ -8,6 +8,7 @@ import {
 	setCollectionState,
 	RestError
 } from '../../../../_server/data';
+import { reviewAuthority } from '../../../../_server/review-authority';
 import { log } from '$lib/log';
 
 /**
@@ -19,30 +20,45 @@ import { log } from '$lib/log';
  * The organizer reads every message and decides whether it goes. Four things
  * this route holds to:
  *
- * 1. ACCESS ENDS AT REVEAL. Once the collection has revealed, the messages
- *    belong to the recipient. The bodies are then not requested from the
- *    database at all — not fetched and hidden in the template, which would
- *    leave them sitting in the SSR payload — and the decide actions refuse.
- *    (The database itself still permits an organizer SELECT on items in their
- *    own collection for ever: `item_select_organizer` in 0002 carries no reveal
- *    condition. Narrowing that is a database change; this is the product rule,
- *    enforced where this area owns it.)
+ * 1. AUTHORITY ENDS PER MESSAGE, AT THAT MESSAGE'S REVEAL — NOT AT THE
+ *    COLLECTION'S. This is the database's own rule and it is deliberate:
+ *    `item_select_organizer` and `public.moderate_item` (0008 §3) both gate on
+ *    the ITEM's `revealed_at`, with a comment saying why, and
+ *    `t_item_reveal_late_approval` (0004) delivers each late approval the
+ *    instant it is approved.
  *
- *    That guard is only real if it is applied to the collection the ITEM is in.
- *    `moderate_item` authorises against the item's own collection, not against
- *    the one named in the URL, so checking `params.collectionId` alone would let
- *    a revealed item be posted to an unrevealed collection's action and
- *    destroyed — rejection after reveal routes to `app.remove_item`, which is
- *    permanent. So the action confirms the item is one of THIS page's messages
- *    before it decides anything. That single condition closes the
- *    cross-collection path and the stale-form path together.
+ *    This route used to throw that away. It computed `revealed` from
+ *    `collection.state`, returned `decidable: false`, stopped requesting bodies
+ *    and failed every moderate action with 409 — so at 09:00 every message still
+ *    pending became permanently unreadable and un-approvable by the only person
+ *    authorised to approve it, while the schedule screen's "whatever you have
+ *    not read by then simply will not be included" quietly meant NEVER. At 30-60
+ *    relatives in three scripts that is a dozen messages destroyed by a UI
+ *    guard, which is the class of failure TECH.md §5.1 calls the worst this
+ *    product has.
  *
- * 2. INCOMPLETE MODERATION NEVER BLOCKS THE REVEAL. TECH.md §7.1 rule 4:
- *    "An organizer who stops three messages short the night before is the
- *    likeliest real-world failure. Reveal what is approved, notify the
- *    organizer about the remainder, and let the birthday happen."
- *    `app.execute_reveal()` already does exactly that, so nothing here has to
- *    force the queue empty — and nothing here nags about it either.
+ *    So: the database decides what comes back (a revealed item is not in the
+ *    list — see `listMessages`), and each card is decidable if and only if that
+ *    item has not revealed. A revealed message is read-only and says so. The
+ *    rule itself lives in `_server/review-authority.ts` so that it is asserted
+ *    rather than only described; `review-authority.test.mts` is the guard, and
+ *    it checks this file too, because this file is where the bug lived.
+ *
+ *    The item must still be one of THIS page's messages before anything is
+ *    decided. `moderate_item` authorises against the item's own collection, not
+ *    against the one named in the URL, and rejection of a revealed item would
+ *    route to `app.remove_item` — a permanent delete out of the recipient's
+ *    vault. The list the check runs against comes from the database under RLS, so
+ *    it closes the cross-collection path and the stale-form path together.
+ *
+ * 2. INCOMPLETE MODERATION NEVER BLOCKS THE REVEAL, AND IS NOT A LOSS.
+ *    TECH.md §7.1 rule 4: "An organizer who stops three messages short the night
+ *    before is the likeliest real-world failure. Reveal what is approved, notify
+ *    the organizer about the remainder, and let the birthday happen."
+ *    `app.execute_reveal()` does exactly that, so nothing here forces the queue
+ *    empty and nothing here nags. What this screen owes the organizer is the
+ *    truth about what is left: it missed the first moment, and reading it now
+ *    still sends it.
  *
  * 3. A DECISION IS A GUARDED TRANSITION, NOT AN ACTION. `moderate_item` is
  *    idempotent, so a double tap, a resubmitted form or a retried request is a
@@ -55,11 +71,20 @@ import { log } from '$lib/log';
 export const load: PageServerLoad = async (event) => {
 	const { context } = await requireOrganizer(event);
 	const collection = await getCollection(context, event.params.collectionId);
-	const revealed = collection?.state === 'revealed';
 
+	/*
+	 * Bodies are requested whatever the collection's state, because the rows that
+	 * come back are the ones the organizer may still decide on. The recipient's
+	 * own messages are withheld by RLS one layer down, which is the only place
+	 * that can be enforced anyway.
+	 */
 	return {
-		messages: await listMessages(context, event.params.collectionId, !revealed),
-		decidable: !revealed
+		messages: await listMessages(context, event.params.collectionId, true),
+		/**
+		 * The day has come and gone. The organizer's remaining work is real but it
+		 * is no longer "before the day", and the copy says so.
+		 */
+		dayHasCome: collection?.state === 'revealed'
 	};
 };
 
@@ -70,11 +95,6 @@ export const actions: Actions = {
 
 		const collection = await getCollection(context, collectionId);
 		if (!collection) return fail(404, { problem: 'gone' as const });
-		if (collection.state === 'revealed') {
-			// Not an error the organizer did anything wrong to cause — the moment
-			// simply passed while they had the page open.
-			return fail(409, { problem: 'already_revealed' as const });
-		}
 
 		const form = await event.request.formData();
 		const itemId = String(form.get('itemId') ?? '');
@@ -85,17 +105,19 @@ export const actions: Actions = {
 		}
 
 		/*
-		 * The item must be one of this collection's. Without this the reveal guard
-		 * above is checking the wrong collection's state: `moderate_item`
-		 * authorises against the item's own collection, so an itemId from a
-		 * REVEALED collection posted here would be accepted and — because
-		 * rejection after reveal routes to `app.remove_item` — permanently
-		 * destroyed. Bodies are not requested for this check.
+		 * The item must be one of this collection's, and one this organizer may
+		 * still decide on. Both questions are `reviewAuthority`'s, and the answer
+		 * turns on the ITEM's reveal and never on the collection's state — see
+		 * that file for the failure this separation exists to prevent, and
+		 * `_server/review-authority.test.mts` for the guard on it.
+		 *
+		 * The list comes from the database under RLS, which already excludes
+		 * anything revealed (0008 §3), so membership here is the whole check.
+		 * Bodies are not requested for it.
 		 */
 		const ours = await listMessages(context, collectionId, false);
-		if (!ours.some((message) => message.id === itemId)) {
-			return fail(400, { problem: 'refused' as const });
-		}
+		const verdict = reviewAuthority(ours, itemId, collection.state);
+		if (!verdict.decide) return fail(verdict.status, { problem: verdict.problem });
 
 		try {
 			await moderateItem(context, itemId, decision as 'approved' | 'rejected' | 'pending');

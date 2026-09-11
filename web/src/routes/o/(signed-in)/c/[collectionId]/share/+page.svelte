@@ -6,7 +6,7 @@
 	import Button from '$lib/components/organizer/Button.svelte';
 	import Note from '$lib/components/organizer/Note.svelte';
 	import ShareLink from '$lib/components/organizer/ShareLink.svelte';
-	import { formatInstantIn } from '$lib/components/organizer/words';
+	import { formatInstantIn, whatsappHref } from '$lib/components/organizer/words';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
@@ -33,7 +33,14 @@
 >
 	{#if url}
 		<Card>
-			<ShareLink {url} recipientName={collection.recipientName} />
+			<!-- The contributors' invitation, written about the recipient to a group
+			     of relatives. It is never shown to the recipient: her own link opens
+			     WhatsApp with nothing in it (see `whatsappOpenHref`). -->
+			<ShareLink
+				{url}
+				shareHref={whatsappHref(collection.recipientName, url)}
+				shareLabel="Send it on WhatsApp"
+			/>
 		</Card>
 
 		<Note tone="marked">

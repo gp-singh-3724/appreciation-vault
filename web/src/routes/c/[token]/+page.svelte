@@ -46,6 +46,15 @@
 	const token = $derived(page.params.token ?? '');
 	const name = $derived(data.available ? data.recipientName : '');
 	const locale = $derived(data.available ? data.locale : 'en');
+	/**
+	 * The organizer's name, or null until `collection_preview` returns it.
+	 *
+	 * It is used for two sentences and nothing else: who is putting this together
+	 * (orientation — a relative who has been forwarded a link three times has no
+	 * idea whose collection this is), and who reads every message before the day.
+	 * The second one renders either way; see the footer.
+	 */
+	const organizer = $derived(data.available ? data.organizerName : null);
 
 	/*
 	 * Seeded from the URL DURING RENDER, not in `onMount`. `?prompt_id=` is what
@@ -100,6 +109,18 @@
 	const field1 = $derived(chosen?.fields[0] ?? null);
 	const field2 = $derived(chosen?.fields[1] ?? null);
 	const example = $derived(chosen ? workedExample(chosen.id) : null);
+
+	/**
+	 * Are the two boxes open? Nothing about the send beat exists before they are.
+	 *
+	 * The button used to be a full-width ink pill on first paint, under an empty
+	 * screen with nothing to send — and on the no-JS path it posted an empty body
+	 * and earned a 22023 from `submit_contribution`, so the first thing that
+	 * happened to a contributor with JavaScript off was an error. Hiding it is not
+	 * disabling it (see the note on the button): once an anchor is chosen it is
+	 * always pressable, whatever is in the boxes.
+	 */
+	const ready = $derived(chosen !== null && field1 !== null && field2 !== null);
 
 	const visibleNudge = $derived.by<NudgeId | null>(() =>
 		draft.nudgeShown && !draft.nudgeSettled ? draft.nudgeShown : null
@@ -190,6 +211,23 @@
 		revealLocalDate={data.revealLocalDate}
 		{locale}
 	/>
+
+	{#if organizer}
+		<!--
+			ORIENTATION, IN THE FIRST TEN SECONDS. The header says who and when; this
+			says who asked. A contributor arrives from a WhatsApp thread she may not
+			have been the first recipient of, and "For Ananya" on its own leaves her
+			guessing who set this up and who she is really doing a favour for.
+
+			NO PRONOUNS, here or in the moderation line below — PROMPTS.md §5: the
+			name, always, never "she". Hindi, Punjabi and Tamil all carry gender in
+			the verb as well as the pronoun, and nothing on this page knows the
+			gender of either person. Degrades to nothing at all rather than to
+			"Someone is putting this together", which reads as an anonymous sender on
+			the one surface that has to feel like a person asking a favour.
+		-->
+		<p class="framing">{m.contribute_framing({ organizer, name })}</p>
+	{/if}
 
 	<!--
 		TWO FORMS, ON PURPOSE, AND THE SPLIT IS A PRIVACY DECISION.
@@ -292,56 +330,103 @@
 			<p class="start-hint">{m.contribute_start_hint()}</p>
 		{/if}
 
-		<footer class="send">
-			<p class="coach">{m.contribute_coach({ name })}</p>
+		<!-- Nothing at all before an anchor is chosen: no coach line with no boxes
+		     above it, no send pill, and no empty box of whitespace either. The
+		     failure sentences are the one thing that must still render without a
+		     chosen anchor, because a no-JS POST comes back with no `?prompt_id=`
+		     and the contributor has to be told what happened. -->
+		{#if ready || failure}
+			<footer class="send">
+				{#if ready}
+					<p class="coach">{m.contribute_coach({ name })}</p>
 
-			{#if sendProblem === 'anchor'}
-				<p class="problem" role="status" aria-live="polite">{m.contribute_start_hint()}</p>
-			{:else if sendProblem === 'empty' || failure === 'empty'}
-				<p class="problem" role="status" aria-live="polite">{m.contribute_error_empty()}</p>
-			{:else if failure === 'busy'}
-				<p class="problem" role="status" aria-live="polite">{m.contribute_error_busy()}</p>
-			{:else if failure === 'link'}
-				<p class="problem" role="status" aria-live="polite">{m.contribute_error_link()}</p>
-			{:else if failure === 'generic'}
-				<p class="problem" role="status" aria-live="polite">{m.contribute_error_generic()}</p>
-			{/if}
+					<!--
+						THE ORGANIZER READS EVERY MESSAGE, AND THE CONTRIBUTOR IS TOLD SO,
+						HERE, BEFORE SHE SENDS.
 
-			<!--
-				NEVER `disabled`. Not while sending, not while a nudge is showing,
-				not while the boxes are short. PROMPTS.md §4 — "Neither blocks
-				submission, ever" — and a button that greys itself out is the most
-				common way that rule gets broken by accident.
+						The organizer is told this plainly ("Nothing anyone writes reaches
+						Ananya until you have read it"). The contributor was told the
+						opposite shape — "So Ananya knows who this is from", "It sits in
+						Ananya's vault until the day" — and nothing on this page mentioned
+						the organizer at all. Moderation is right and it stays; the
+						undisclosed residue is not, and the cost of the omission is not lost
+						contributions but self-censorship: PROMPTS.md §2-5 deliberately ask
+						for intimate, specific disclosures, and a person who learns later
+						that a cousin read it will write the generic praise IDEA.md §3
+						Problem 3 exists to defeat.
 
-				The click handler below refuses only two things, and says which:
-				no anchor picked yet (so no boxes are open — focus goes to the
-				picker), or an empty first box, which is the same 22023
-				`submit_contribution` raises (focus goes to that box). It is a check
-				for "is there anything here", not for whether it is good enough.
-			-->
-			<button
-				type="submit"
-				class="primary"
-				onclick={(event) => {
-					const problem = submitProblem($state.snapshot(draft));
-					if (problem === null) return;
-					event.preventDefault();
-					sendProblem = problem;
-					const target =
-						problem === 'anchor'
-							? document.querySelector<HTMLInputElement>('input[name="prompt_id"]')
-							: document.getElementById('what-happened');
-					target?.focus();
-				}}
-			>
-				{sending ? m.contribute_submit_sending() : m.contribute_submit({ name })}
-			</button>
+						FRAMED AS THE PROTECTION IT IS, not as surveillance, because that is
+						what it is for — an open "write anything to this person" link is an
+						abuse vector (FEATURES.md §4.6) and the reading is what keeps
+						something cruel out of a grieving person's vault.
 
-			<p class="reassure">{m.contribute_no_account()}</p>
-			{#if restored && store && draft.whatHappened.length > 0}
-				<p class="reassure">{m.contribute_saved_locally()}</p>
-			{/if}
-		</footer>
+						NEAR SEND, AND NOT ON THE SENT PANEL. DESIGN.md §7 owns that beat as
+						choreography, and a disclosure that arrives after the words are gone
+						is not a disclosure.
+					-->
+					<p class="protection">
+						{organizer
+							? m.contribute_moderation({ organizer, name })
+							: m.contribute_moderation_unnamed({ name })}
+					</p>
+				{/if}
+
+				{#if sendProblem === 'anchor'}
+					<p class="problem" role="status" aria-live="polite">{m.contribute_start_hint()}</p>
+				{:else if sendProblem === 'empty' || failure === 'empty'}
+					<p class="problem" role="status" aria-live="polite">{m.contribute_error_empty()}</p>
+				{:else if failure === 'busy'}
+					<p class="problem" role="status" aria-live="polite">{m.contribute_error_busy()}</p>
+				{:else if failure === 'link'}
+					<p class="problem" role="status" aria-live="polite">{m.contribute_error_link()}</p>
+				{:else if failure === 'generic'}
+					<p class="problem" role="status" aria-live="polite">{m.contribute_error_generic()}</p>
+				{/if}
+
+				{#if ready}
+					<!--
+						HIDDEN UNTIL AN ANCHOR IS CHOSEN, AND NEVER `disabled` AFTER THAT.
+						Those are different mechanisms and only one of them is allowed:
+						PROMPTS.md §4 — "Neither blocks submission, ever" — so from the
+						moment the boxes exist the button is pressable no matter how short
+						or how generic what is in them is. What it is NOT is a full-width
+						ink pill on an empty first paint, promising a send with nothing to
+						send; with JavaScript off that button posted an empty body and
+						answered a first-time contributor with an error.
+
+						The click handler below refuses only two things, and says which:
+						no anchor picked yet (so no boxes are open — focus goes to the
+						picker), or an empty first box, which is the same 22023
+						`submit_contribution` raises (focus goes to that box). It is a check
+						for "is there anything here", not for whether it is good enough.
+						The 'anchor' branch is now unreachable from this button and is kept
+						because `submitProblem` is the one definition of sendability.
+					-->
+					<button
+						type="submit"
+						class="primary"
+						onclick={(event) => {
+							const problem = submitProblem($state.snapshot(draft));
+							if (problem === null) return;
+							event.preventDefault();
+							sendProblem = problem;
+							const target =
+								problem === 'anchor'
+									? document.querySelector<HTMLInputElement>('input[name="prompt_id"]')
+									: document.getElementById('what-happened');
+							target?.focus();
+						}}
+					>
+						{sending ? m.contribute_submit_sending() : m.contribute_submit({ name })}
+					</button>
+
+					<p class="reassure">{m.contribute_no_account()}</p>
+					{#if restored && store && draft.whatHappened.length > 0}
+						<p class="reassure">{m.contribute_saved_locally()}</p>
+					{/if}
+				{/if}
+			</footer>
+		{/if}
 	</form>
 {/if}
 
@@ -351,6 +436,23 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--av-space-lg);
+	}
+
+	/*
+	 * The framing line sits directly under the header, in the same quiet register
+	 * as the occasion line above it — it is orientation, not an announcement, and
+	 * it must not compete with the anchors that are the actual work of the page.
+	 * `-lg` pulls it up against the header it belongs to, out of the layout's
+	 * uniform column gap.
+	 */
+	.framing {
+		margin: calc(-1 * var(--av-space-lg)) 0 0;
+		max-inline-size: var(--av-measure-prose);
+		font-family: var(--av-type-ui-small-family);
+		font-size: var(--av-type-ui-small-size);
+		line-height: var(--av-type-ui-small-line-height);
+		color: var(--av-colour-ink-dim);
+		text-wrap: pretty;
 	}
 
 	.start-hint {
@@ -413,6 +515,7 @@
 	}
 
 	.coach,
+	.protection,
 	.reassure,
 	.problem {
 		margin: 0;
@@ -423,6 +526,17 @@
 	}
 
 	.coach {
+		color: var(--av-colour-ink-dim);
+		max-inline-size: var(--av-measure-prose);
+	}
+
+	/*
+	 * Same size and colour as the coach line above it, deliberately. This is a
+	 * true thing a contributor is entitled to know, not a warning and not fine
+	 * print: bolder would make the organizer's reading feel like a threat, and
+	 * smaller would make a disclosure something to be found.
+	 */
+	.protection {
 		color: var(--av-colour-ink-dim);
 		max-inline-size: var(--av-measure-prose);
 	}

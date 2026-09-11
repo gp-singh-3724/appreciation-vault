@@ -18,6 +18,8 @@ import com.example.vault.android.auth.SessionStore
 import com.example.vault.android.auth.SignOutReason
 import com.example.vault.android.data.crypto.VaultKeyStore
 import com.example.vault.android.data.db.VaultDatabaseFactory
+import com.example.vault.android.data.media.MediaBlobStore
+import com.example.vault.android.work.VaultWork
 import java.io.File
 
 /**
@@ -105,27 +107,95 @@ object OnDevice {
      * caches its map per process, and a file removed underneath a loaded instance is still there
      * as far as the code under test is concerned.
      *
-     * The Keystore *entries* are deliberately left alone. They are re-sealed over on the next
-     * write, and destroying a key alias mid-suite is how you get `file is not a database` on a
-     * database this method has already removed.
+     * ## Everything that outlives a process, not only the three things that used to be listed
+     *
+     * The Orchestrator gives every `@Test` a new process, so no field and no static can carry
+     * state between methods. What *can* is the app's private directory — and until this method
+     * covered all of it, three kinds of residue reached the next test:
+     *
+     *  - **Preferences other than the two named here.** `PrefsRevealLedger` ("vault.reveal")
+     *    remembers which collections have already had their ceremony, `CrisisPreferences` a
+     *    region override, `RevealSound` a sound preference. All three are read by screens the
+     *    end-to-end tests drive, all three survive a deleted database, and none of them was
+     *    being cleared. So the whole `shared_prefs` directory is enumerated rather than a list of
+     *    names kept in step with the app by hand — a new preferences file joining the app must
+     *    not silently rejoin the next test.
+     *  - **Queued work.** `VaultWork` enqueues its sync and prefetch through WorkManager, which
+     *    keeps its queue in a database of its own beside the vault's. An enqueued job is not a
+     *    value: it is *code*, and it runs in whichever process WorkManager next initialises in —
+     *    which, with one process per method, is the next test's.
+     *    A sync started by an earlier method opening a repository against the vault the current
+     *    method is about to write into is the sharpest form of cross-test interference there is.
+     *  - **Media blobs.** Named by media id in `noBackupFilesDir`, and unreferenced by anything
+     *    once the metadata is gone. `MediaBlobStore.deleteAll` is what the app itself calls when
+     *    the encrypted database is discarded; this is the same discard.
+     *
+     * ## What is deliberately left alone
+     *
+     * The Keystore *entries*. They are re-sealed over on the next write, and destroying a key
+     * alias mid-suite is how you get `file is not a database` on a database this method has
+     * already removed.
+     *
+     * And [handoffFile] — it lives in `filesDir`, which nothing here touches. It must survive:
+     * a two-phase test wipes the device in its first method and then reads its own claim back in
+     * the second, so a wipe that took the handoff with it would make the restart test unable to
+     * say anything at all.
      *
      * Call it before the Activity is launched, never after — [com.example.vault.android.data
      * .VaultDataGraph] is first-caller-wins for the life of a process, so a wipe that lands after
      * an open leaves the graph pointing at a file that is no longer there.
      */
     fun wipeVault(context: Context = app) {
+        // First, so nothing re-enters the state being torn down halfway through it.
+        VaultWork.cancelAll(context)
+
         val store = SessionStore(context)
         store.clearSession(SignOutReason.OWNER_REQUESTED)
         store.clearIdentity()
         // The sealed database passphrase. Cleared with the file, never without it: a fresh
-        // passphrase against old ciphertext is a permanent `file is not a database`.
-        context.getSharedPreferences(VaultKeyStore.PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .commit()
+        // passphrase against old ciphertext is a permanent `file is not a database`. Named
+        // explicitly as well as swept below, because that pairing is the rule and a reader of
+        // this method has to be able to see it.
+        clearPreferences(context, VaultKeyStore.PREFS_NAME)
+        preferenceFileNames(context).forEach { clearPreferences(context, it) }
+
+        MediaBlobStore.deleteAll(context)
+
         // Takes the -wal and -shm siblings with it, which a File.delete() would not.
         context.deleteDatabase(VaultDatabaseFactory.DATABASE_NAME)
     }
+
+    /**
+     * Every preferences file this app has ever written on this device.
+     *
+     * Read off the directory rather than from a list of constants: the failure being prevented is
+     * a *new* preference joining the app and quietly joining the next test with it, and a
+     * hand-kept list is exactly what does not notice that.
+     *
+     * Libraries' own stores are skipped by prefix. WorkManager keeps bookkeeping of its own in
+     * here, and the way to put its queue down is [VaultWork.cancelAll] — speaking to the manager
+     * rather than reaching into its storage behind it. "Wipe the app's state" does not mean
+     * stamping on a dependency's internals.
+     */
+    private fun preferenceFileNames(context: Context): List<String> {
+        val directory = File(context.applicationInfo.dataDir, PREFS_DIRECTORY)
+        val files = directory.listFiles().orEmpty()
+        return files
+            .mapNotNull { file -> file.name.removeSuffix(PREFS_SUFFIX).takeIf { it != file.name } }
+            .filterNot { name -> NOT_THIS_APPS.any { name.startsWith(it) } }
+    }
+
+    /** `commit`, not `apply`: the next line of a test reads this back. */
+    private fun clearPreferences(context: Context, name: String) {
+        context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    private const val PREFS_DIRECTORY = "shared_prefs"
+
+    private const val PREFS_SUFFIX = ".xml"
+
+    /** Prefixes owned by libraries rather than by this app. */
+    private val NOT_THIS_APPS = listOf("androidx.", "com.google.")
 
     /**
      * Where one test method leaves a fact for the next one, which runs in a different process.

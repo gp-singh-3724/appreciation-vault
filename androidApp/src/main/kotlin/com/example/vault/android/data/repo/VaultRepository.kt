@@ -14,6 +14,8 @@ import com.example.vault.android.data.db.vaultItemOf
 import com.example.vault.android.data.outbox.OutboxStore
 import com.example.vault.android.data.outbox.itemSurfaceableDelta
 import com.example.vault.android.data.outbox.itemVisibilityDelta
+import com.example.vault.android.data.outbox.relationshipStateDelta
+import com.example.vault.android.data.outbox.relationshipSurfaceableDelta
 import com.example.vault.shared.db.VaultDatabase
 import com.example.vault.shared.model.BlackoutDate
 import com.example.vault.shared.model.ClientEventId
@@ -241,6 +243,30 @@ class VaultRepository(
             .map { it.toCandidate() }
     }
 
+    /**
+     * The readable set with every silenced author taken out of it, newest first.
+     *
+     * This is the **fallback** for `AppVaultHost.askForOne` and nothing else uses it. That fallback
+     * exists because the surfacing projection requires per-item `consent_surfaceable_unprompted`,
+     * and an owner who has just tapped *Read one* has asked, so a vault where every item's author
+     * declined to be shown unasked should still answer with a message rather than an empty card.
+     *
+     * What it must not do is ignore the **person** switch while doing that. Falling back to "the
+     * most recent readable item" reinstates exactly the person the owner silenced, on the screen
+     * they silenced them for, and the spelling of that bug is *a deceased mother's words served at
+     * 3am to someone who had explicitly chosen not to be shown them*.
+     *
+     * So the ceiling is applied here too, off the denormalised `author_surfaceable_default` that
+     * `setPersonSurfaceable` keeps current. The result is empty only when **every** author is
+     * silenced, which is the one state where an empty card is the honest answer.
+     */
+    suspend fun readableFromUnsilencedAuthors(): List<ItemId> = withContext(io) {
+        db.itemQueries.selectReadable(vaultId.value, now.value.epochMillis)
+            .executeAsList()
+            .filter { it.author_surfaceable_default }
+            .map { ItemId(it.id) }
+    }
+
     suspend fun surfacingRule(channel: SurfacingChannel): SurfacingRule? = withContext(io) {
         db.surfacingQueries.selectRuleForChannel(vaultId.value, channel.wireName)
             .executeAsOneOrNull()
@@ -332,22 +358,185 @@ class VaultRepository(
         }
     }
 
-    /** The per-item half of the bereavement and estrangement control. */
+    /** The per-item half of the bereavement and estrangement control, on its own. */
     suspend fun setSurfaceableUnprompted(itemId: ItemId, surfaceable: Boolean) = withContext(io) {
         val at = clock.now()
+        db.transaction { applySurfaceable(itemId, surfaceable, at) }
+    }
+
+    /**
+     * One item's consent, applied and queued. **Call inside a transaction.**
+     *
+     * Shared by [setSurfaceableUnprompted] and by the per-item half of [setPersonSurfaceable], so
+     * the two cannot drift on the thing that is easy to get wrong here — reading the row's
+     * observed stamp inside the same transaction as the delta, so the outbox row says exactly
+     * which version of the row the owner was looking at.
+     */
+    private fun applySurfaceable(itemId: ItemId, surfaceable: Boolean, at: Timestamp) {
+        val observed = observedStampOf(itemId)
+        db.itemQueries.setConsentSurfaceable(surfaceable, itemId.value)
+        outbox.enqueueChange(
+            itemSurfaceableDelta(
+                clientEventId = ClientEventId(uuids.newUuid()),
+                vaultId = vaultId,
+                itemId = itemId,
+                surfaceable = surfaceable,
+                observedAt = at,
+                observedStamp = observed,
+            ),
+        )
+    }
+
+    /**
+     * The bereavement and estrangement control, per **person**. One transaction.
+     *
+     * ### The rule, stated once, here
+     *
+     * `Relationship.surfaceable_unprompted_default` is a **ceiling**. Per-item
+     * `Consent.surfaceable_unprompted` is a further restriction *beneath* it. There is no upward
+     * override in either direction: with the ceiling down, no per-item `true` can make a message
+     * arrive unasked (`SurfacingEngine.isEligible` `&&`-es both gates and neither is a weight);
+     * with the ceiling up, a per-item `false` still keeps that one message out.
+     *
+     * ### Why the relationship row is the load-bearing write and the per-item writes are not
+     *
+     * The per-item writes only ever reach items that exist *now*. The relationship row is the only
+     * place the decision can be recorded for everything that person sends **later** — and "later"
+     * is reachable today, not at Stage 2: silence a deceased mother, then import a screenshot of
+     * something she wrote and type her name, and the new item's `author_surfaceable_default` is
+     * denormalised straight off her relationship row. With that row untouched it arrives as `1`,
+     * and the owner's decision has silently not applied to the one thing they would most have
+     * wanted it to.
+     *
+     * It is also the only **durable** half. Before this existed the switch lived in an in-memory
+     * map on `AppVaultHost` and in per-item columns, so the screen read ON again after every
+     * process death while the items underneath stayed off — a control that lies about its own
+     * state, on the screen `IDEA.md` §6.2 exists for.
+     *
+     * [denormaliseAuthors] runs last and inside the transaction because the widget and the
+     * surfacing projection read the denormalised copy, never the relationship row: without it the
+     * owner's decision would be live in `relationship` and stale on every item until the next
+     * sync page happened to land.
+     *
+     * ### A person this device made up is silenced locally and nowhere else
+     *
+     * The name the owner typed into *"Who wrote it"* mints a [LocalOnly] person and a relationship
+     * row, and that row is what puts her on the people screen with these controls on her. The
+     * server has never heard of her — there is no owner-facing endpoint that could create her, see
+     * [LocalOnly] — so a relationship delta naming that id is a push that can only be refused. The
+     * write applies; the op is not queued. This is the same rule `SupabasePush.createItem` applies
+     * to `author_person_id`, at the one other place a person id would leave the device.
+     */
+    suspend fun setPersonSurfaceable(
+        personId: PersonId,
+        surfaceable: Boolean,
+    ) = withContext(io) {
+        val at = clock.now()
+        val instant = now.value
         db.transaction {
-            val observed = observedStampOf(itemId)
-            db.itemQueries.setConsentSurfaceable(surfaceable, itemId.value)
-            outbox.enqueueChange(
-                itemSurfaceableDelta(
-                    clientEventId = ClientEventId(uuids.newUuid()),
-                    vaultId = vaultId,
-                    itemId = itemId,
-                    surfaceable = surfaceable,
-                    observedAt = at,
-                    observedStamp = observed,
-                ),
+            val itemIds = db.itemQueries
+                .selectByAuthor(vaultId.value, personId.value, instant.epochMillis)
+                .executeAsList()
+                .map { it.id }
+
+            itemIds.forEach { applySurfaceable(ItemId(it), surfaceable, at) }
+
+            db.partyQueries.setRelationshipSurfaceableDefault(
+                surfaceable_unprompted_default = surfaceable,
+                vault_id = vaultId.value,
+                person_id = personId.value,
             )
+            if (!LocalOnly.isLocal(personId)) {
+                outbox.enqueueChange(
+                    relationshipSurfaceableDelta(
+                        clientEventId = ClientEventId(uuids.newUuid()),
+                        vaultId = vaultId,
+                        personId = personId,
+                        surfaceable = surfaceable,
+                        observedAt = at,
+                    ),
+                )
+            }
+
+            db.itemQueries.denormaliseAuthors(vaultId.value)
+        }
+    }
+
+    /**
+     * Block a contributor (`FEATURES.md` §4.6, Stage 1). One transaction.
+     *
+     * This is the only write in the app that the owner cannot walk back from this screen, so what
+     * it does locally is deliberately narrow and deliberately non-destructive:
+     *
+     * - **The relationship state**, which is the push. `SupabasePush` turns it into
+     *   `public.block_contributor`, and that function is what actually removes the person's items —
+     *   through `app.remove_item`, so real tombstones are issued and every other device learns.
+     *   The tombstones come back on the next pull and `applyTombstone` deletes the rows here.
+     * - **`surfaceable_unprompted_default` to false**, mirroring the same line inside
+     *   `block_contributor` rather than waiting for a pull to tell this device what it just asked
+     *   for.
+     * - **Their items hidden**, so the reader, the per-person view and the archive drawer are all
+     *   empty of them immediately, offline, before any round trip. Hidden and not deleted: a block
+     *   whose push never lands must not be indistinguishable from data loss, and `visibility` is a
+     *   live-row state (`TECH.md` §5.2).
+     *
+     * **No item visibility deltas are queued for that hide**, unlike [setVisibility]. The server
+     * is about to remove those rows outright, so a per-item delta against them can only ever be a
+     * push the server refuses — exactly the `SYNC_PUSH_REJECTED` noise that masks real rejections.
+     * The one relationship delta carries the whole intent — and it is not queued at all for a
+     * [LocalOnly] person, who exists on this device and nowhere else. See [setPersonSurfaceable].
+     *
+     * ### The one surface this does not reach, stated rather than hidden
+     *
+     * [exportItems] reads `selectForExport`, which filters on moderation and the reveal clock and
+     * **deliberately does not filter on visibility** — `TECH.md` C3 makes "an export contains what
+     * you hid" a promise, so a hide cannot be how a row leaves it. So between a block and the pull
+     * that delivers its tombstones, an export still contains that person's words. It closes on its
+     * own the moment sync runs, and closing it sooner means excluding a blocked author in
+     * `selectForExport` itself, which is a query this module does not own.
+     */
+    suspend fun blockPerson(personId: PersonId) = withContext(io) {
+        val at = clock.now()
+        db.transaction {
+            db.partyQueries.setRelationshipState(
+                state = RelationshipState.BLOCKED.wireName,
+                vault_id = vaultId.value,
+                person_id = personId.value,
+            )
+            db.partyQueries.setRelationshipSurfaceableDefault(
+                surfaceable_unprompted_default = false,
+                vault_id = vaultId.value,
+                person_id = personId.value,
+            )
+
+            // Everything of theirs the owner can currently reach: the readable set, plus the
+            // archive drawer, which `selectByAuthor` filters out and which `selectForExport`
+            // deliberately includes.
+            val readable = db.itemQueries
+                .selectByAuthor(vaultId.value, personId.value, now.value.epochMillis)
+                .executeAsList()
+                .map { it.id }
+            val archived = db.itemQueries.selectArchived(vaultId.value)
+                .executeAsList()
+                .filter { it.author_person_id == personId.value }
+                .map { it.id }
+            (readable + archived).forEach {
+                db.itemQueries.setVisibility(Visibility.HIDDEN.wireName, it)
+            }
+
+            if (!LocalOnly.isLocal(personId)) {
+                outbox.enqueueChange(
+                    relationshipStateDelta(
+                        clientEventId = ClientEventId(uuids.newUuid()),
+                        vaultId = vaultId,
+                        personId = personId,
+                        state = RelationshipState.BLOCKED,
+                        observedAt = at,
+                    ),
+                )
+            }
+
+            db.itemQueries.denormaliseAuthors(vaultId.value)
         }
     }
 

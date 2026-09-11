@@ -11,6 +11,7 @@ import com.example.vault.android.auth.SessionStore
 import com.example.vault.android.data.VaultDataGraph
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.FixMethodOrder
@@ -80,10 +81,30 @@ class ANoteSurvivesAProcessRestartTest {
         // "prove" the survival of a note this run never wrote.
         handoff.delete()
 
+        // Nothing has opened a vault in this process yet, so the wipe below is the whole truth
+        // about this device rather than a deletion underneath a live connection. `VaultDataGraph`
+        // is first-caller-wins for the life of a process; a graph here would mean the note was
+        // about to be written into a file this method had already removed.
+        assertNull(
+            "A vault was already open before this test arranged the device.",
+            VaultDataGraph.peek(),
+        )
+
         aWipedVaultWithAnIdentity()
         assertTrue(
             "The wipe left a vault database behind, so this is not a first note.",
             !OnDevice.databaseFile().exists() || OnDevice.databaseFile().length() == 0L,
+        )
+        // And no identity from an earlier class survived it: the vault this method writes into is
+        // one minted a moment ago by [aWipedVaultWithAnIdentity], not one somebody else adopted.
+        assertNotNull(
+            "The wipe left no identity behind, so the empty state will sit behind sign-in.",
+            SessionStore(OnDevice.app).readIdentity(),
+        )
+        assertNull(
+            "A session survived the wipe. Reading is not gated on one, but a stale session is " +
+                "residue from another test and this method must not run on top of it.",
+            SessionStore(OnDevice.app).readSession(),
         )
 
         ActivityScenario.launch(MainActivity::class.java).use {

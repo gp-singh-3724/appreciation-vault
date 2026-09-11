@@ -5,6 +5,10 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+// The shared types directly: Kotlin will not let the package's type aliases qualify a nested
+// classifier, and every branch below names one (`CrisisContact.Phone`).
+import com.example.vault.shared.safety.CrisisContact
+import com.example.vault.shared.safety.CrisisResource
 
 /**
  * Turning a [CrisisResource] into something the phone does.

@@ -28,6 +28,16 @@
 	 */
 	const pending = $derived(data.messages.filter((m) => isUndecided(m.moderationState)));
 	const decided = $derived(data.messages.filter((m) => !isUndecided(m.moderationState)));
+
+	/*
+	 * THE DAY DOES NOT END THE ORGANIZER'S JOB — it ends it for the messages that
+	 * went out (0008 §3 gates on the ITEM's revealed_at, and
+	 * t_item_reveal_late_approval delivers a late approval the moment it is made).
+	 * So a revealed card is read-only and everything still pending stays
+	 * decidable, after 09:00 as before it.
+	 */
+	const dayHasCome = $derived(data.dayHasCome);
+	const stillToRead = $derived(pending.length > 0);
 </script>
 
 <svelte:head>
@@ -36,16 +46,16 @@
 
 <Screen
 	back={{ href: `/o/c/${collection.id}`, label: `Back to ${collection.recipientName}` }}
-	eyebrow={data.decidable ? 'Yours to read first' : 'Already sent'}
-	title={data.decidable ? `Before ${collection.recipientName} sees them` : 'What was sent'}
-	lede={data.decidable
-		? `You read everything first. Anyone with the link could have written this, so the last check that nothing unkind reaches ${collection.recipientName} is you.`
-		: `${collection.recipientName} has these now — to keep, to archive, or to remove. Not yours to change any more.`}
+	eyebrow={dayHasCome ? 'After the day' : 'Yours to read first'}
+	title={dayHasCome ? 'Still yours to read' : `Before ${collection.recipientName} sees them`}
+	lede={dayHasCome
+		? `${collection.recipientName} has everything you had kept. Anything still here missed the first moment — it is not lost, and reading it now still sends it.`
+		: `You read everything first. Anyone with the link could have written this, so the last check that nothing unkind reaches ${collection.recipientName} is you.`}
 >
 	{#if form?.problem === 'already_revealed'}
 		<Note tone="marked">
-			The day arrived while you had this open, so this is finished. Everything you had already
-			kept has gone through.
+			The day arrived while you had this open, so that one is {collection.recipientName}'s now and
+			is no longer yours to change. Anything still waiting below is.
 		</Note>
 	{:else if form?.problem}
 		<Note tone="marked">That did not go through. Try it again.</Note>
@@ -53,16 +63,34 @@
 
 	{#if data.messages.length === 0}
 		<Card>
-			<Note>Nothing has come in yet.</Note>
-			<Note tone="quiet">
-				There is nothing to do here until somebody writes. Most collections fill up after the
-				link gets posted a second time.
-			</Note>
+			{#if dayHasCome}
+				<Note>
+					Everything you kept has gone to {collection.recipientName}. Nothing is waiting here.
+				</Note>
+				<Note tone="quiet">
+					They are {collection.recipientName}'s now — to keep, to archive, or to remove. Not
+					yours to change any more.
+				</Note>
+			{:else}
+				<Note>Nothing has come in yet.</Note>
+				<Note tone="quiet">
+					There is nothing to do here until somebody writes. Most collections fill up after
+					the link gets posted a second time.
+				</Note>
+			{/if}
 		</Card>
-		<Button variant="quiet" href="/o/c/{collection.id}/progress" wide>Ask again</Button>
+		{#if !dayHasCome}
+			<Button variant="quiet" href="/o/c/{collection.id}/progress" wide>Ask again</Button>
+		{/if}
 	{:else}
-		{#if data.decidable}
+		{#if stillToRead}
 			<Note>{waitingSentence(pending.length)}</Note>
+			{#if dayHasCome}
+				<Note tone="quiet">
+					Reading one now still sends it. It arrives on its own, the moment you keep it —
+					late, which is not the same as never.
+				</Note>
+			{/if}
 		{/if}
 
 		<div class="queue">
@@ -71,30 +99,39 @@
 					{message}
 					recipientName={collection.recipientName}
 					recipientTimezone={collection.recipientTimezone}
-					decidable={data.decidable}
+					decidable={!message.revealed}
 				/>
 			{/each}
 		</div>
 
 		{#if decided.length > 0}
-			<h2>{data.decidable ? 'Already decided' : 'All of them'}</h2>
+			<!--
+				After the day this list is what was NOT sent: an approved message is
+				delivered the moment it is approved and then belongs to the recipient,
+				so RLS stops returning it (0008 §3). Calling that "all of them" would
+				be the screen claiming the rejected pile was the collection.
+			-->
+			<h2>
+				{dayHasCome ? 'The ones you did not send' : stillToRead ? 'Already decided' : 'All of them'}
+			</h2>
 			<div class="queue">
 				{#each decided as message (message.id)}
 					<MessageCard
 						{message}
 						recipientName={collection.recipientName}
 						recipientTimezone={collection.recipientTimezone}
-						decidable={data.decidable}
+						decidable={!message.revealed}
 					/>
 				{/each}
 			</div>
 		{/if}
 	{/if}
 
-	{#if data.decidable}
+	{#if !dayHasCome}
 		<Note tone="quiet">
 			You do not have to finish. If the day comes round with messages still unread, whatever you
-			have kept goes through and {collection.recipientName}'s birthday happens anyway.
+			have kept goes through and {collection.recipientName}'s birthday happens anyway. The rest
+			are not lost — read them afterwards and they go then.
 		</Note>
 
 		{#if collection.state === 'collecting'}

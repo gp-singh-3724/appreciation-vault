@@ -164,8 +164,37 @@ object VaultCopy {
 
     const val MOMENT_READ_ONE = "Read one"
     const val MOMENT_ONE_AT_A_TIME = "One at a time. Nothing to scroll."
+    /**
+     * The sentence on the 3am screen when this vault has items and nobody else has written.
+     *
+     * **Two truths, and the order of them is the whole decision.** It is reachable in exactly one
+     * state — a vault with something in it and no contributors, i.e. `FEATURES.md` §1.1's second
+     * front door, the person who seeded it themselves — on the one screen `IDEA.md` §6.1 is
+     * written for, read by the person `IDEA.md` §3 Problem 3 describes as *scanning for
+     * confirmation that they are not valued*.
+     *
+     * It used to lead with the absence: *"Nothing has been written for you yet."* That is true,
+     * and it is the worst available first sentence, because the first sentence after a headline is
+     * the one that answers the fear — the principle this codebase already applies on
+     * `VaultUnavailableScreen`, where the reassurance goes above the explanation. To somebody
+     * already looking for evidence that nobody cares, leading with *nothing* supplies it, and the
+     * clause that would have softened it arrives after the reader has stopped.
+     *
+     * So what is there goes first, in the owner's own terms — *what you kept* — and the absence
+     * follows, stated plainly and without a nudge. `DESIGN.md` §13 forbids re-engagement copy:
+     * there is no invitation to go and collect some, no hint that this is a state to fix, and no
+     * count of what is missing.
+     *
+     * **Names are not an option at any count.** The alternative considered here was naming the
+     * people who wrote once there were one or two of them — *"Priya and Arjun"* — and it is
+     * rejected three times over: a name list at low counts is a count spelled in identities, the
+     * switchover from names to a word is itself the tell that a number is being tracked, and a
+     * name on the entry screen is that person's presence reaching the owner unasked with no
+     * control offered, which is the exact thing `PersonControlsScreen` exists to put a choice in
+     * front of.
+     */
     const val MOMENT_NOTHING_YET =
-        "Nothing has been written for you yet. What you have added is still here."
+        "What you kept is here. Nobody else has written yet."
     const val MOMENT_ADD = "Add to your vault"
     const val MOMENT_PEOPLE = "The people who wrote"
 
@@ -225,6 +254,58 @@ object VaultCopy {
 
     const val PERSON_BLOCKED_NOTE =
         "You blocked this person. Nothing of theirs is shown, surfaced, printed or exported."
+
+    // ── blocking — FEATURES.md §4.6, Stage 1 ────────────────────────────────────────────────
+    //
+    // The last section of the person's controls, and the only irreversible thing in the app.
+    //
+    // It is deliberately the quietest thing on the screen: plain ink, no fill, no red, no warning
+    // triangle. There is no danger colour in the generated palette and this is not the place to
+    // invent one — a screen somebody reaches after a message from an abusive ex should not also be
+    // shouting at them. Quiet, last, and behind a question.
+    //
+    // Note the ORDER against the three placement choices above it. "Hidden for now" is the
+    // reversible answer and it comes first, by a long way; blocking is below a rule at the bottom
+    // of the screen. Most people who get this far want the first one.
+
+    const val PERSON_BLOCK_TITLE = "If they should not have sent it"
+    const val PERSON_BLOCK = "Block this person"
+    const val PERSON_BLOCK_SUB =
+        "Nothing more can arrive from them, and what they wrote goes out of your vault."
+
+    /** Asked with the name in it, because the answer is irreversible. */
+    fun personBlockConfirm(name: String): String = "Block $name?"
+
+    /**
+     * What the block actually does, said before it happens and without a word of it untrue.
+     *
+     * Every clause here is a fact about `public.block_contributor`: it sets the state, it removes
+     * the person's items through `app.remove_item` so real tombstones are issued, and it does both
+     * under one vault lock. Nothing is sent to the blocked person — they have no account and no
+     * channel — so that is said too, because it is the thing somebody frightened of retaliation
+     * most needs to know and the thing they have no way to check.
+     *
+     * What it does NOT say is that anybody will look at it. Nothing in this build sends a report
+     * to a human, and a sentence implying one would be the fabricated-provenance problem wearing a
+     * safety label.
+     */
+    const val PERSON_BLOCK_BODY =
+        "Everything they wrote is removed from your vault and from our servers, on every device " +
+            "you use. Nothing is sent to them and they are not told. This cannot be undone from " +
+            "here — if you only want their words out of the way, “Hidden for now” above does " +
+            "that and keeps them."
+
+    const val PERSON_BLOCK_DO = "Block and remove their words"
+    const val PERSON_BLOCK_KEEP = "Leave things as they are"
+
+    /**
+     * The route from the reader's **ground** to the author's controls.
+     *
+     * Below the card, never on it (`DESIGN.md` §3: nothing is tappable inside the object itself).
+     * The label names the choices rather than the person, so the row reads the same whoever wrote
+     * the card and carries no judgement about why the owner tapped it.
+     */
+    const val READER_AUTHOR_CONTROLS = "Your choices about who wrote this"
 
     fun personState(state: com.example.vault.shared.model.RelationshipState): String? =
         when (state) {

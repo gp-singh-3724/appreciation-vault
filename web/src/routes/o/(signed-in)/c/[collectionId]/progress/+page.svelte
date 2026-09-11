@@ -28,9 +28,14 @@
 	<Card>
 		<Note>{writtenSentence(collection.recipientName, data.authorNames, data.anonymousCount)}</Note>
 		{#if data.anonymousCount > 0 && data.authorNames.length === 0}
+			<!--
+				0011 §1 gave the organizer the contributor's name, so this is now the
+				fallback rather than the normal case: a deployment without that
+				migration, or an author row that has gone. It still says so plainly
+				instead of inventing "Anonymous".
+			-->
 			<Note tone="quiet">
-				Their names are not shown to you on this build. What they wrote is, on the reading
-				screen.
+				Their names are not being shown to you here. What they wrote is, on the reading screen.
 			</Note>
 		{/if}
 	</Card>
@@ -48,7 +53,6 @@
 			</Note>
 			<ShareLink
 				url={nudgeUrl}
-				recipientName={collection.recipientName}
 				shareHref={nudgeHref(collection.recipientName, nudgeUrl)}
 				shareLabel="Send the reminder on WhatsApp"
 			/>

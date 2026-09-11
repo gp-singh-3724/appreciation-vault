@@ -194,8 +194,23 @@ class SurfacingEngineTest {
         )
     }
 
+    /**
+     * `FEATURES.md` §4.6: *"Deceased-contributor handling — never surprise, always opt-in."*
+     *
+     * **This test used to assert the opposite of its second half**, and that is the defect it now
+     * pins. It read `relationshipDefault = true` as an opt-in and required the engine to serve —
+     * but that column's schema default *is* `true`, so every relationship row that arrives saying
+     * `deceased` without anybody having touched the switch satisfied it. "Always opt-in" and "a
+     * flag that is already on" cannot both be true, and the engine has no way to tell a default
+     * apart from a decision.
+     *
+     * So the state is now its own gate, and it is *not* treated identically to `ACTIVE`. Nothing
+     * reachable loses anything by it — no client can set `DECEASED` at all yet — and a widget is
+     * the first thing that would have read the old answer out loud, unasked, at a moment nobody
+     * chose.
+     */
     @Test
-    fun a_deceased_contributors_words_are_opt_in_per_person() {
+    fun a_deceased_contributors_words_never_arrive_unasked() {
         val optedOut = candidate(
             "item-1",
             relationshipState = RelationshipState.DECEASED,
@@ -206,8 +221,20 @@ class SurfacingEngineTest {
             select(listOf(optedOut)),
         )
 
-        val optedIn = optedOut.copy(relationshipSurfaceableDefault = true)
-        assertEquals(SurfacingDecision.Serve(ItemId("item-1")), select(listOf(optedIn)))
+        // And the default-true case, which is the one that used to surface.
+        val defaultedOn = optedOut.copy(relationshipSurfaceableDefault = true)
+        assertEquals(
+            SurfacingDecision.Suppressed(SuppressionReason.NO_ELIGIBLE_ITEMS),
+            select(listOf(defaultedOn)),
+            "a column default is not consent to be surprised by a dead person's words",
+        )
+
+        // The identical row with the state left alone still surfaces, so what is being gated is
+        // the standing and not something broader.
+        assertEquals(
+            SurfacingDecision.Serve(ItemId("item-1")),
+            select(listOf(defaultedOn.copy(relationshipState = RelationshipState.ACTIVE))),
+        )
     }
 
     // -----------------------------------------------------------------------------------------

@@ -128,6 +128,27 @@ export interface CollectionPreview {
 	 * header degrades to the name alone until then.
 	 */
 	revealLocalDate: string | null;
+	/**
+	 * The organizer's display name — the person who is collecting these and who
+	 * reads every message before the day.
+	 *
+	 * NOT RETURNED BY `collection_preview` TODAY either: the function selects the
+	 * recipient's `person` row and nothing else, so this needs
+	 * `person.display_name` for `collection.organizer_person_id` added to its
+	 * `jsonb_build_object` (supabase/migrations/0003). Read optimistically for the
+	 * same reason as the date above.
+	 *
+	 * It is a NAME AND ONLY A NAME. Nothing about the organizer's account, address
+	 * or whether they are the recipient reaches this surface — /c is
+	 * unauthenticated (TECH.md §8) and a preview is a capability anybody holding
+	 * the link has.
+	 *
+	 * Until that line lands, the disclosure that a human reads every message still
+	 * renders; it just cannot say whose name (see `contribute_moderation_unnamed`).
+	 * The disclosure itself is not optional — FEATURES.md §4.6 and the moderation
+	 * the organizer is promised are the contributor's business too.
+	 */
+	organizerName: string | null;
 	/** DB anchor ids in `public.prompt.ordinal` order. Never sentinels. */
 	offeredAnchorIds: string[];
 }
@@ -138,6 +159,7 @@ interface PreviewRow {
 	recipient_locale?: unknown;
 	occasion?: unknown;
 	reveal_local_date?: unknown;
+	organizer_name?: unknown;
 	prompts?: unknown;
 }
 
@@ -153,6 +175,10 @@ export async function collectionPreview(secret: string): Promise<CollectionPrevi
 		recipientLocale: typeof row.recipient_locale === 'string' ? row.recipient_locale : 'en',
 		occasion: typeof row.occasion === 'string' ? row.occasion : 'birthday',
 		revealLocalDate: typeof row.reveal_local_date === 'string' ? row.reveal_local_date : null,
+		organizerName:
+			typeof row.organizer_name === 'string' && row.organizer_name.trim().length > 0
+				? row.organizer_name
+				: null,
 		offeredAnchorIds: prompts
 			.map((p) => (p as { id?: unknown }).id)
 			.filter((id): id is string => typeof id === 'string')
@@ -241,6 +267,7 @@ function devPreview(): CollectionPreview {
 		recipientLocale: 'en',
 		occasion: 'birthday',
 		revealLocalDate: '2026-03-14',
+		organizerName: 'Priya',
 		offeredAnchorIds: [
 			'anchor.showed_up',
 			'anchor.good_at',

@@ -157,11 +157,36 @@ object SurfacingEngine {
         // Per-item consent (P3).
         if (!candidate.surfaceableUnprompted) return false
 
-        // Per-person standing. Blocked never surfaces, whatever the owner's other settings say.
+        // Per-person standing. Two hard gates, for two different reasons.
+        //
+        // BLOCKED never surfaces, whatever the owner's other settings say.
         if (candidate.relationshipState == RelationshipState.BLOCKED) return false
 
-        // The per-person override. It exists for bereavement and estrangement: an archived or
-        // deceased contributor's words are opt-in, and this is the switch.
+        // DECEASED never surfaces UNPROMPTED. `FEATURES.md` §4.6 — *"Deceased-contributor
+        // handling — never surprise, always opt-in"* — and `IDEA.md` §6.2: a surprise carrying a
+        // dead parent's words is *"either the most valuable thing in the app or a cruelty —
+        // determined entirely by whether the user chose it."*
+        //
+        // It is gated here rather than left to [SurfacingCandidate.relationshipSurfaceableDefault]
+        // because that column **defaults to true**. "Always opt-in" and "a flag that is already
+        // on" are incompatible: a relationship row that arrives saying `deceased` without anybody
+        // having touched the switch reads as consent that was never given, and this engine cannot
+        // tell a default apart from a decision. So until there is a column that records an
+        // affirmative *yes, send me her words unasked*, the state itself is the answer.
+        //
+        // **This gate costs the owner nothing they can see.** It is scoped to the unprompted path:
+        // `select` is what a widget and a notification ask, and nothing else calls it. Reading
+        // their words, reading the whole person end to end, the export and the print are all
+        // untouched, and `AppVaultHost.askForOne` — the owner tapping *Read one* — does not come
+        // through here at all, by the design stated in its own KDoc. Arriving unasked is the only
+        // thing refused.
+        if (candidate.relationshipState == RelationshipState.DECEASED) return false
+
+        // The per-person override, beneath both of the above. It exists for bereavement and
+        // estrangement: an archived contributor's words are the owner's to silence, and this is
+        // the switch. It is a CEILING — a false here cannot be outvoted by a per-item
+        // `surfaceableUnprompted` of true, because both are `&&`-ed gates on this path and
+        // neither is a weight. See `AppVaultHost.setPersonSurfaceable` for the write.
         if (!candidate.relationshipSurfaceableDefault) return false
 
         // The owner's master switch for their own material.

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import com.example.vault.android.data.outbox.OutboxStore
@@ -23,6 +24,7 @@ import com.example.vault.shared.platform.systemUuidGenerator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -56,6 +58,25 @@ class AFailedKeepKeepsTheDraftTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    /**
+     * Put the keyboard down before this method's process ends.
+     *
+     * This test finishes on purpose with a composer open, a field focused and a draft in it —
+     * that *is* the assertion. What it must not do is hand the device on in that state. The
+     * Orchestrator gives every method its own process, but the soft keyboard is the system's, not
+     * this process's: a run that ends with it up leaves the **next** test's first screen laid out
+     * against a keyboard it never asked for, and the next test in this suite is the composer
+     * flow in [ANoteSurvivesAProcessRestartTest]. An `@After` is the earliest point at which the
+     * rule's Activity is still alive and the assertions are already made.
+     *
+     * `runCatching` because this is tidying, not a claim: a torn-down window here must not turn a
+     * passing test red.
+     */
+    @After
+    fun leaveTheKeyboardDown() {
+        runCatching { Espresso.closeSoftKeyboard() }
+    }
 
     @Test
     fun aFailingStoreKeepsTheDraftOnScreen() {

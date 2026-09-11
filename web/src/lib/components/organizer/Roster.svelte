@@ -82,13 +82,37 @@
 	}
 
 	/**
-	 * A first-name, case-insensitive match. Deliberately generous: this list is
-	 * a memory aid, and a false match costs a reminder that was not needed while
-	 * a false miss costs a message.
+	 * THE WHOLE NAME, case-insensitive, inner whitespace collapsed.
+	 *
+	 * This used to match on FIRST NAME ONLY, calling it "deliberately generous: a
+	 * false match costs a reminder that was not needed while a false miss costs a
+	 * message". That has the two costs the wrong way round, and the consequence
+	 * lands on the one thing this screen exists to produce:
+	 *
+	 *   * a FALSE MATCH marks somebody as having written when they have not. They
+	 *     drop out of "who still has to write", they are never asked again, and
+	 *     their message is never written. Two Priyas — an aunt and a cousin — is
+	 *     an ordinary shape in a 30-60 person family collection, and the first
+	 *     one to write silently cancelled the second.
+	 *   * a FALSE MISS costs one reminder somebody had already answered, which is
+	 *     a slightly awkward WhatsApp message and nothing else.
+	 *
+	 * So the match is conservative. "priya  sharma" matches "Priya Sharma" and
+	 * does not match "Priya": the organizer types these names themselves and can
+	 * make them match, and nothing in this product may quietly decide that two
+	 * people are one person.
+	 *
+	 * `writtenNames` arrives already de-duplicated by name (the organizer loaders
+	 * go through `routes/o/_server/attribution.ts`), because the database mints a
+	 * person row per submission on purpose (0008 §2).
 	 */
 	function hasWritten(name: string): boolean {
-		const first = name.trim().toLowerCase().split(/\s+/)[0];
-		return writtenNames.some((written) => written.trim().toLowerCase().split(/\s+/)[0] === first);
+		const key = normalise(name);
+		return key !== '' && writtenNames.some((written) => normalise(written) === key);
+	}
+
+	function normalise(name: string): string {
+		return name.trim().replace(/\s+/g, ' ').toLowerCase();
 	}
 
 	const outstanding = $derived(asked.filter((name) => !hasWritten(name)));
@@ -118,12 +142,16 @@
 	<form onsubmit={add}>
 		<label for="roster-name">Add someone you asked</label>
 		<div class="add">
+			<!--
+				Not "a first name is enough" any more: the match against who has written
+				is the whole name, for the reason given on hasWritten above.
+			-->
 			<input
 				id="roster-name"
 				type="text"
 				bind:value={draft}
 				autocomplete="off"
-				placeholder="A first name is enough"
+				placeholder="However they will write their name"
 			/>
 			<button type="submit">Add</button>
 		</div>

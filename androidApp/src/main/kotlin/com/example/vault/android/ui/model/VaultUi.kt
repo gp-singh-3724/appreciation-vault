@@ -90,6 +90,19 @@ data class ReaderCard(
     val attribution: String?,
     val occurredOn: OccurredOn?,
     val photo: PhotoRef?,
+    /**
+     * Who wrote it, as an id — so the reader's **ground** can offer a route to this person's
+     * controls (`FEATURES.md` §4.3, §4.6).
+     *
+     * This is the only reason it exists. A wrong card — an ex, someone who turned out to be
+     * cruel, someone whose words landed on a day the owner could not take them — is acted on
+     * where it landed, not by remembering a name and finding it in a directory two screens away.
+     *
+     * Null for the owner's own material and for an item whose author this device cannot name
+     * (`author_person_id` is nullable, and a collected item can arrive before its person row).
+     * Null means the route is not drawn: a tap that opens nothing is worse than no tap.
+     */
+    val authorPersonId: PersonId? = null,
 )
 
 /**
@@ -342,6 +355,14 @@ class VaultActions(
     val onReadPerson: (PersonId) -> Unit = {},
     val onSetPersonVisibility: (PersonId, Visibility) -> Unit = { _, _ -> },
     val onSetPersonSurfaceable: (PersonId, Boolean) -> Unit = { _, _ -> },
+    /**
+     * Block a contributor and take their words out of the vault (`FEATURES.md` §4.6, Stage 1).
+     *
+     * The screen confirms first. This is the one action in the app the owner cannot undo from the
+     * screen that offers it, because the server half of it — `public.block_contributor` — issues
+     * real tombstones rather than flipping a column.
+     */
+    val onBlockPerson: (PersonId) -> Unit = {},
     /** Dial, text or open. The screens never do this themselves. */
     val onCrisisResource: (CrisisResource) -> Unit = {},
     /** IDs only, never content (`FEATURES.md` §3). */

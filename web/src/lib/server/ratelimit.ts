@@ -54,9 +54,28 @@ export interface RateLimiter {
  *
  * `session` is generous because opening a link is the normal thing to do and a
  * WhatsApp group can send twenty people at a link in the same minute, some
- * behind one carrier NAT. `submit` is tight because one contributor writes one
- * message; someone writing three in ten minutes is unusual and someone writing
- * eight is not writing.
+ * behind one carrier NAT.
+ *
+ * `submit` IS KEYED ON AN ADDRESS AND MUST BE SIZED LIKE ONE. It used to be 5
+ * per ten minutes, justified by reasoning about a PERSON — "one contributor
+ * writes one message" — which is the wrong unit for a key that is `link +
+ * client address`. A collection is a 30-60-person family (zones.ts calls the
+ * three-timezone family the ordinary case); at a gathering one phone gets
+ * passed around the room, and a joint family behind one carrier NAT is one
+ * address for everybody in it. At 5 the sixth relative was refused. The draft
+ * survives the 429, so the cost is not data loss, it is abandonment — and at a
+ * gathering, where the phone moves on to the next person, abandonment and data
+ * loss are the same outcome.
+ *
+ * The authoritative caps are unchanged and are still far tighter than this
+ * number in the dimension that matters: `app.resolve_link()` allows ten items
+ * per LINK per minute under the row lock, and `max_submissions` defaults to 200
+ * per link. This layer only has to stop a script, and 60 from one address still
+ * does that by orders of magnitude.
+ *
+ * NO ORGANIZER EXEMPTION, ever. A privileged branch on a deliberately
+ * unauthenticated surface, for the one actor nobody vets, buys nothing once the
+ * number is right.
  *
  * NOTHING derived from these numbers is ever shown to a human. DESIGN.md §13
  * forbids counters in the product, and "3 of 5 submissions used" would be one.
@@ -65,8 +84,8 @@ export interface RateLimiter {
 export const RATE_LIMITS = {
 	/** Exchanging a link secret for a session. Also the anti-scanning limit. */
 	session: { limit: 30, windowSeconds: 600 },
-	/** Submissions from one address. */
-	submit: { limit: 5, windowSeconds: 600 },
+	/** Submissions from one address — household scale, not per-person scale. */
+	submit: { limit: 60, windowSeconds: 600 },
 	/** Upload tickets. One per submission in practice; a retry costs one more. */
 	mediaInit: { limit: 8, windowSeconds: 600 },
 	/** Signed read grants. Cheap, but not free, and trivially scriptable. */

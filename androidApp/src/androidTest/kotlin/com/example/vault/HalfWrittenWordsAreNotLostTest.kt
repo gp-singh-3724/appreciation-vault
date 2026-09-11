@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -98,6 +99,13 @@ class HalfWrittenWordsAreNotLostTest {
             compose.tap(Words.CLOSE)
             compose.tap(Words.addSomethingYouDid)
             compose.assertStillWritten("after the composer was closed and opened again")
+
+            // Put the keyboard down while there is still an Activity to put it down through.
+            // This method ends on purpose with a focused field and a draft in it — that is the
+            // assertion — but the soft keyboard belongs to the system, not to this process, and
+            // a run that ends with it up lays out the *next* test's first screen against a
+            // keyboard it never asked for. Tidying, so a failure here must not fail the test.
+            runCatching { Espresso.closeSoftKeyboard() }
         }
     }
 

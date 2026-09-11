@@ -3,6 +3,8 @@ package com.example.vault
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -70,6 +72,18 @@ object Words {
     /** The moment-of-need top bar's route into the add flow. */
     val addToYourVault: String get() = VaultCopy.MOMENT_ADD
 
+    /** The reader's ground route to the controls for whoever wrote the card on screen. */
+    val theAuthorsControls: String get() = VaultCopy.READER_AUTHOR_CONTROLS
+
+    /** The block row on a person's controls, as `ActionRow` announces it: `"$label. $sub"`. */
+    val blockThisPerson: String
+        get() = "${VaultCopy.PERSON_BLOCK}. ${VaultCopy.PERSON_BLOCK_SUB}"
+
+    /** The irreversible half of the confirmation, and the way out of it. */
+    val blockAndRemove: String get() = VaultCopy.PERSON_BLOCK_DO
+
+    val leaveThingsAsTheyAre: String get() = VaultCopy.PERSON_BLOCK_KEEP
+
     /**
      * The close affordance every sheet-like screen carries.
      *
@@ -115,6 +129,22 @@ fun saying(fragment: String) = SemanticsMatcher("a node saying \"$fragment\"") {
 fun ComposeTestRule.isSaying(fragment: String): Boolean =
     runCatching { onAllNodes(saying(fragment)).fetchSemanticsNodes().isNotEmpty() }
         .getOrDefault(false)
+
+/**
+ * Whether the screen is putting [name] in front of a person — in either of the two spellings a
+ * screen in this app writes a name in.
+ *
+ * A screen that is about one person carries their name in the top bar's eyebrow, and
+ * `support/Scaffold.kt`'s `VaultTopBar` draws that slot `uppercase()`d — the eyebrow is a
+ * typographic register (`AvType.eyebrow`), not a string the screen invented. `PersonControlsScreen`
+ * names its person there and nowhere else until the block question is asked, so [isSaying] alone
+ * asks whether the screen is about "Priya" and gets told about "PRIYA".
+ *
+ * Two spellings, and exactly two: this still tells one person's controls from another person's,
+ * which is the only thing asking it is for.
+ */
+fun ComposeTestRule.isNaming(name: String): Boolean =
+    isSaying(name) || isSaying(name.uppercase())
 
 // ── the vault on disk, read the way the app reads it ─────────────────────────────────────────
 
@@ -182,9 +212,46 @@ fun ComposeTestRule.writeSomethingYouDid(text: String) {
 
     awaitNode(hasSetTextAction(), "a writable field in the composer")
     onAllNodes(hasSetTextAction())[0].performTextInput(text)
+
+    // And the words are actually in it before anything acts on them.
+    //
+    // `performTextInput` goes through the **input session**, not through a semantics action: it
+    // needs the field focused and an input connection alive, and on a loaded device those arrive
+    // a frame or several after the node does. A field that was not ready takes the keystrokes
+    // nowhere and reports nothing — and the composer's "Keep this" is `enabled = hasSomething`,
+    // so the next thing this driver does is press a button that is drawn, findable, scrollable,
+    // and dead. The failure then surfaces thirty seconds later as "the vault did not say it has
+    // something in it", which is a sentence about the product for a fault in the typing.
+    //
+    // Two other tests already do this by hand after typing (`AFailedKeepKeepsTheDraftTest`,
+    // `HalfWrittenWordsAreNotLostTest.assertStillWritten`). It belongs here, once, so that every
+    // caller of this driver gets it.
+    OnDevice.awaitTrue(
+        timeoutMs = TYPED_TIMEOUT_MS,
+        describe = { "the words just typed to reach the composer's first field" },
+    ) { isSaying(text) }
 }
 
-/** Tap "Keep this". */
+/**
+ * Tap "Keep this", having first established that it is a live control.
+ *
+ * `ComposeItemScreen.KeepButton` writes its `contentDescription` unconditionally and takes its
+ * `onClick` through `Modifier.pressable(enabled = hasSomething && !busy)`. So a Keep with nothing
+ * to keep is a node [tap] finds, scrolls to and presses — and pressing it does nothing whatsoever,
+ * silently, with no log and no state change. Asking whether it carries a click action is the
+ * difference between "it was pressed" and "something shaped like a button was pressed", and it is
+ * the same question `EmptyStateOffersItsSeedingRoutesTest` asks of the seeding routes.
+ */
 fun ComposeTestRule.keepIt() {
+    awaitNode(hasContentDescription(Words.keepThis), "the composer's \"Keep this\"")
+    onNodeWithContentDescription(Words.keepThis).assert(hasClickAction()) {
+        "\"Keep this\" is on screen and disabled, so tapping it keeps nothing and says nothing. " +
+            "The composer enables it on having something to keep and on not already being " +
+            "mid-keep, so either the draft never reached the field or an earlier keep is still " +
+            "outstanding."
+    }
     tap(Words.keepThis)
 }
+
+/** How long a typed line is given to appear. Generous: a cold composer on a loaded emulator. */
+private const val TYPED_TIMEOUT_MS = 15_000L

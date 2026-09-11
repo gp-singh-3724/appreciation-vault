@@ -3,18 +3,30 @@ import type { PageServerLoad } from './$types';
 import {
 	beginGoogleSignIn,
 	beginMagicLink,
+	peekReturnTo,
 	readSession,
 	rememberReturnTo,
 	SignInFailed
 } from '../_server/auth';
 import { googleEnabled, readSupabaseConfig } from '../_server/config';
+import { isClaimReturnTo } from '$lib/recipient';
 import { log } from '$lib/log';
 
 /**
- * The ORGANIZER signs in. The contributor never does, anywhere, ever
- * (TECH.md §2, STRATEGY.md §4: "web, no install — non-negotiable"). If an auth
- * wall ever appears on /c the growth loop in IDEA.md §5 is dead, so this route
- * lives under /o and nothing outside /o links to it.
+ * The ORGANIZER signs in — and, since 0010, so does the RECIPIENT, once.
+ *
+ * The contributor never does, anywhere, ever (TECH.md §2, STRATEGY.md §4:
+ * "web, no install — non-negotiable"). If an auth wall ever appears on /c the
+ * growth loop in IDEA.md §5 is dead, so this route lives under /o.
+ *
+ * This file used to say "nothing outside /o links to it". That stopped being
+ * true the moment `r/[token]` grew a "Keep these in the app" link: a recipient
+ * who has just read what her family wrote lands here, on her way to
+ * /o/account/claim, and the page was still telling her she only needs an
+ * account to organise a collection. `forClaim` is how the page knows, read from
+ * the httpOnly return-to cookie that `requireAccessToken` has just written —
+ * peeked, never consumed, and never rendered, because its query string may
+ * carry the reveal secret.
  */
 export const load: PageServerLoad = ({ url, cookies }) => {
 	if (readSession(cookies)) redirect(303, '/o');
@@ -26,7 +38,9 @@ export const load: PageServerLoad = ({ url, cookies }) => {
 		google: googleEnabled(),
 		/** Set when the callback landed without a usable session and we are asking again. */
 		again: url.searchParams.get('again') === '1',
-		sent: url.searchParams.get('sent') === '1'
+		sent: url.searchParams.get('sent') === '1',
+		/** True when the person signing in is on their way to claim a vault. */
+		forClaim: isClaimReturnTo(next ?? peekReturnTo(cookies))
 	};
 };
 

@@ -2,6 +2,12 @@ package com.example.vault.android.safety
 
 import android.content.Context
 import com.example.vault.android.ui.model.CrisisResource as UiCrisisResource
+// The shared types directly: `toSurface` names nested classifiers (`CrisisContact.Phone`), which
+// a type alias cannot qualify.
+import com.example.vault.shared.safety.CrisisContact
+import com.example.vault.shared.safety.CrisisRegion
+import com.example.vault.shared.safety.CrisisRegionListing
+import com.example.vault.shared.safety.CrisisResource
 
 /**
  * The seam between the resource *data* (this package) and the resource *screen*

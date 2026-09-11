@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { page } from '$app/state';
+	import LocaleSwitch from '$lib/components/contribute/LocaleSwitch.svelte';
 
 	let { children }: { children: Snippet } = $props();
 
@@ -50,6 +51,14 @@
 </svelte:head>
 
 <div class="sheet">
+	<!--
+		The language switch belongs to the LAYOUT, not to the page: a contributor
+		who needs Hindi needs it on the closed-link explanation and on the take-it-
+		back screen too, and those are the two places where being unable to read
+		the page costs the most. It is above everything because a person scanning
+		for her own language scans the top.
+	-->
+	<LocaleSwitch />
 	{@render children()}
 </div>
 

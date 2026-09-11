@@ -259,6 +259,11 @@ export type Database = {
         Returns: boolean
       }
       is_iana_timezone: { Args: { p_tz: string }; Returns: boolean }
+      join_authority: {
+        Args: { p_me: string; p_reveal_token: string }
+        Returns: Json
+      }
+      known_job_types: { Args: never; Returns: string[] }
       mint_secret: { Args: never; Returns: string }
       organizes_collection: {
         Args: { p_collection_id: string }
@@ -296,6 +301,7 @@ export type Database = {
       stamp: { Args: { p_vault_id: string }; Returns: string }
       sweep_not_after: { Args: never; Returns: number }
       tick: { Args: { p_limit?: number; p_worker?: string }; Returns: Json }
+      worker_job_types: { Args: never; Returns: string[] }
     }
     Enums: {
       job_state:
@@ -835,35 +841,61 @@ export type Database = {
       recovery_event: {
         Row: {
           actor_auth_user_id: string | null
+          collection_id: string | null
+          from_vault_id: string | null
           id: string
           kind: string
           link_id: string | null
+          manifest: Json | null
           occurred_at: string
           person_id: string
           prior_auth_user_id: string | null
           released_person_id: string | null
+          to_vault_id: string | null
         }
         Insert: {
           actor_auth_user_id?: string | null
+          collection_id?: string | null
+          from_vault_id?: string | null
           id?: string
           kind: string
           link_id?: string | null
+          manifest?: Json | null
           occurred_at?: string
           person_id: string
           prior_auth_user_id?: string | null
           released_person_id?: string | null
+          to_vault_id?: string | null
         }
         Update: {
           actor_auth_user_id?: string | null
+          collection_id?: string | null
+          from_vault_id?: string | null
           id?: string
           kind?: string
           link_id?: string | null
+          manifest?: Json | null
           occurred_at?: string
           person_id?: string
           prior_auth_user_id?: string | null
           released_person_id?: string | null
+          to_vault_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "recovery_event_collection_id_fkey"
+            columns: ["collection_id"]
+            isOneToOne: false
+            referencedRelation: "collection"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recovery_event_from_vault_id_fkey"
+            columns: ["from_vault_id"]
+            isOneToOne: false
+            referencedRelation: "vault"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "recovery_event_link_id_fkey"
             columns: ["link_id"]
@@ -883,6 +915,13 @@ export type Database = {
             columns: ["released_person_id"]
             isOneToOne: false
             referencedRelation: "person"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recovery_event_to_vault_id_fkey"
+            columns: ["to_vault_id"]
+            isOneToOne: false
+            referencedRelation: "vault"
             referencedColumns: ["id"]
           },
         ]
@@ -948,7 +987,7 @@ export type Database = {
           id: string
           item_id: string | null
           occurred_at: string
-          outcome: string
+          outcome: Database["public"]["Enums"]["surfacing_outcome"]
           updated_at: string
           vault_id: string
         }
@@ -958,7 +997,7 @@ export type Database = {
           id?: string
           item_id?: string | null
           occurred_at?: string
-          outcome?: string
+          outcome?: Database["public"]["Enums"]["surfacing_outcome"]
           updated_at: string
           vault_id: string
         }
@@ -968,7 +1007,7 @@ export type Database = {
           id?: string
           item_id?: string | null
           occurred_at?: string
-          outcome?: string
+          outcome?: Database["public"]["Enums"]["surfacing_outcome"]
           updated_at?: string
           vault_id?: string
         }
@@ -1165,6 +1204,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      adoption_counts: { Args: { p_since?: string }; Returns: Json }
       block_contributor: {
         Args: {
           p_person_id: string
@@ -1173,6 +1213,24 @@ export type Database = {
         }
         Returns: Json
       }
+      claim_join: {
+        Args: { p_resealed?: Json; p_reveal_token: string }
+        Returns: Json
+      }
+      claim_join_bodies: {
+        Args: { p_reveal_token: string; p_to_vault_id: string }
+        Returns: {
+          body: Json
+          body_key_version: number
+          body_sealed: string
+          item_id: string
+          kms_key_id: string
+          wrap_alg: string
+          wrap_context: Json
+          wrapped_dek: string
+        }[]
+      }
+      claim_join_preview: { Args: { p_reveal_token: string }; Returns: Json }
       claim_vault: { Args: { p_reveal_token: string }; Returns: Json }
       collection_claim_status: {
         Args: { p_collection_id: string }
@@ -1185,6 +1243,7 @@ export type Database = {
           p_occasion: string
           p_recipient_locale: string
           p_recipient_name: string
+          p_recipient_person_id?: string
           p_recipient_timezone: string
           p_reveal_local_date: string
           p_reveal_local_time: string
@@ -1248,6 +1307,18 @@ export type Database = {
           p_state: Database["public"]["Enums"]["moderation_state"]
         }
         Returns: Json
+      }
+      my_past_recipients: {
+        Args: never
+        Returns: {
+          collection_count: number
+          display_name: string
+          last_reveal_local_date: string
+          locale: string
+          person_id: string
+          timezone: string
+          vault_id: string
+        }[]
       }
       open_for_abuse_review: {
         Args: { p_item_id: string; p_report_ref: string; p_reviewer: string }
@@ -1356,6 +1427,10 @@ export type Database = {
         Returns: Json[]
       }
       sync_state: { Args: { p_vault_id: string }; Returns: Json }
+      undo_collection_join: {
+        Args: { p_event_id: string; p_resealed?: Json }
+        Returns: Json
+      }
       vault_key_apply_reseal: {
         Args: {
           p_item_id: string
@@ -1445,6 +1520,7 @@ export type Database = {
       relationship_kind: "contributor" | "trusted"
       relationship_state: "active" | "archived" | "deceased" | "blocked"
       surfacing_channel: "widget" | "notification" | "in_app"
+      surfacing_outcome: "shown" | "opened" | "dismissed" | "next"
       tombstone_reason:
         | "blocked_contributor"
         | "moderation_rejected"
@@ -1615,6 +1691,7 @@ export const Constants = {
       relationship_kind: ["contributor", "trusted"],
       relationship_state: ["active", "archived", "deceased", "blocked"],
       surfacing_channel: ["widget", "notification", "in_app"],
+      surfacing_outcome: ["shown", "opened", "dismissed", "next"],
       tombstone_reason: [
         "blocked_contributor",
         "moderation_rejected",

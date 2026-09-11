@@ -2,6 +2,7 @@ import { fail, type Actions } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { requireOrganizer } from '../../../../_server/guard';
 import { listLinks, listMessages, mintLink, RestError } from '../../../../_server/data';
+import { attribution } from '../../../../_server/attribution';
 import { log } from '$lib/log';
 
 /**
@@ -23,11 +24,17 @@ export const load: PageServerLoad = async (event) => {
 		listLinks(context, event.params.collectionId)
 	]);
 
+	/*
+	 * Each name once (`_server/attribution.ts`). The names are the whole of this
+	 * screen and the database mints a person row per submission (0008 §2), so
+	 * without this an aunt who wrote twice appears twice — in the sentence AND
+	 * against the organizer's own roster.
+	 */
+	const wrote = attribution(messages);
+
 	return {
-		authorNames: messages
-			.map((message) => message.authorName)
-			.filter((name): name is string => name !== null),
-		anonymousCount: messages.filter((message) => message.authorName === null).length,
+		authorNames: wrote.names,
+		anonymousCount: wrote.unnamed,
 		hasLiveLink: links.some((link) => link.revokedAt === null)
 	};
 };

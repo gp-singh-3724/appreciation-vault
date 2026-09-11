@@ -32,6 +32,7 @@
 
 import { revealSecretFrom } from '../reveal/secret';
 import { codeHashHex, isPlausibleCode, mintCode, normaliseCode, type CodeKind } from './code';
+import type { ResealedBody } from './reseal';
 
 /**
  * The one thing this module needs from the outside: call a `public` RPC as the
@@ -322,6 +323,229 @@ export async function claimVault(
 		}
 	}
 	return toAdoptResult(raw);
+}
+
+/* ------------------------------------------------------------------------- */
+/* DOOR B — the consented join                                                */
+/* ------------------------------------------------------------------------- */
+
+/**
+ * What `claim_vault` does when the signed-in account ALREADY holds a vault —
+ * and what it used to do instead.
+ *
+ * ── THE DEAD END THIS REPLACES ─────────────────────────────────────────────
+ *
+ * `app.adopt_person`'s emptiness scan reads every single-column FK pointing at
+ * `person` or `vault` out of `pg_constraint`, so it counts
+ * `collection.organizer_person_id`, `item.author_person_id` and
+ * `relationship.person_id`. Organize one collection and your account is "not
+ * empty" for ever; seed your own vault and the same; claim one year and the
+ * next year's link tells you, verbatim, to "sign in with an address you have
+ * not used here before". The owner's first cohort — friends organizing for each
+ * other — are exactly the people who could never receive.
+ *
+ * So AV004 stops being a wall and becomes an OFFER: these messages were
+ * collected for you, would you like them added to the vault you already have?
+ *
+ * ── AND WHY IT IS NEVER, EVER AUTOMATIC ────────────────────────────────────
+ *
+ * The people who hit AV004 today are every organizer and every self-seeder —
+ * which is to say, precisely the people in the WhatsApp group the link was
+ * pasted into. An automatic adoption would therefore serve a LEAKER first:
+ * it would spend the link, lock the real recipient out by AV003, and leave
+ * repair as surgical un-re-homing out of a third party's intimate vault.
+ *
+ * Consent plus a manifest are what make a cross-vault move survivable, so:
+ *
+ *   * `claim_join_preview` moves nothing, spends nothing and writes nothing.
+ *     It exists to render one sentence and one button.
+ *   * `claim_join` happens on a second, deliberate act, and writes a manifest
+ *     (`recovery_event`: collection, from-vault, to-vault, key_version) so the
+ *     move can be undone — `item.collection_id` identifies every row it took.
+ *   * both apply the SAME one-shot rule as `claim_vault` (0010): "claimed" is
+ *     EVER adopted per `recovery_event`, never "currently bound", because
+ *     `person.auth_user_id` is ON DELETE SET NULL and a binding-only check lets
+ *     a spent link re-claim after an account deletion.
+ */
+export interface JoinPreview {
+	/** How many messages would move. Rendered as a WORD, never a numeral chip. */
+	readonly itemCount: number;
+	readonly collectionId: string;
+	/** The vault the collection was created with; it is emptied and left behind. */
+	readonly fromVaultId: string;
+	/** The caller's own vault — the one that keeps its id, so a device resyncs. */
+	readonly toVaultId: string;
+	/**
+	 * How many of those bodies are envelope-sealed and so must be RESEALED for
+	 * the destination vault rather than merely re-parented. Zero on every
+	 * deployment that has not switched the reseal pass on; see `./reseal.ts` for
+	 * why the path exists anyway.
+	 */
+	readonly sealedCount: number;
+}
+
+/**
+ * Everything that is NOT "here is a collection". Shared by both calls, because
+ * a preview and a move refuse for exactly the same reasons.
+ */
+export type JoinNonSuccess =
+	/** The link names a person row this very account already holds. */
+	| { readonly outcome: 'already_yours' }
+	| { readonly outcome: 'nothing_to_join' }
+	| { readonly outcome: 'refused'; readonly reason: AdoptReason };
+
+/**
+ * TWO RESULT TYPES, NOT ONE, and the split is load-bearing.
+ *
+ * `claim_join_preview` can never report a completed join and `claim_join` can
+ * never report an offer, so a single union would force every caller to handle
+ * a case that cannot happen — and the only ways to "handle" it are a cast or a
+ * branch nobody can test. Splitting it means the compiler knows which two
+ * shapes carry a `reason`, which is precisely what the claim route needs.
+ */
+export type JoinPreviewResult =
+	| { readonly outcome: 'available'; readonly preview: JoinPreview }
+	| JoinNonSuccess;
+
+export type JoinMoveResult =
+	| { readonly outcome: 'joined'; readonly preview: JoinPreview }
+	| JoinNonSuccess;
+
+export type JoinResult = JoinPreviewResult | JoinMoveResult;
+
+interface RawJoin {
+	ok?: boolean;
+	reason?: string;
+	item_count?: number;
+	collection_id?: string;
+	from_vault_id?: string;
+	to_vault_id?: string;
+	sealed_count?: number;
+}
+
+/**
+ * The jsonb both functions return, read once. The caller stamps the outcome
+ * word on it, because that word is the one thing the two calls do not share.
+ */
+function readJoin(raw: RawJoin | null): { readonly preview: JoinPreview } | JoinNonSuccess {
+	const reason = raw?.reason ?? 'no_such_code';
+	if (raw?.ok !== true) {
+		return { outcome: 'refused', reason: reason as AdoptReason };
+	}
+	if (reason === 'already_yours') {
+		return { outcome: 'already_yours' };
+	}
+	if (reason === 'nothing_to_join' || (raw.item_count ?? 0) === 0) {
+		return { outcome: 'nothing_to_join' };
+	}
+	if (!raw.collection_id || !raw.from_vault_id || !raw.to_vault_id) {
+		// A success shape with an id missing is a contract mismatch, not a
+		// refusal. Saying "that did not work" is the honest answer; silently
+		// treating it as an offer would put a button in front of somebody that
+		// cannot do what it says.
+		return { outcome: 'refused', reason: 'no_such_person' };
+	}
+	return {
+		preview: {
+			itemCount: raw.item_count ?? 0,
+			collectionId: raw.collection_id,
+			fromVaultId: raw.from_vault_id,
+			toVaultId: raw.to_vault_id,
+			sealedCount: raw.sealed_count ?? 0
+		}
+	};
+}
+
+function isCollection(
+	read: { readonly preview: JoinPreview } | JoinNonSuccess
+): read is { readonly preview: JoinPreview } {
+	return 'preview' in read;
+}
+
+/** The presented secret, in the one form the database hashes. */
+function tokenOf(presented: ClaimPresented): string {
+	return presented.kind === 'reveal' ? presented.secret : normaliseCode(presented.code);
+}
+
+function joinRefusal(error: unknown): JoinNonSuccess | null {
+	switch (sqlstateOf(error)) {
+		case 'AV003':
+			return { outcome: 'refused', reason: 'claimed_by_other' };
+		case '42501':
+			return { outcome: 'refused', reason: 'no_such_code' };
+		/*
+		 * AV004 must never come back from either of these. "The account is not
+		 * empty" is the PRECONDITION of Door B, not a refusal of it — if the
+		 * database raises it here, the deployment has the old `claim_vault`
+		 * semantics under a new name and the safe answer is "that did not work".
+		 */
+		case 'AV004':
+			return { outcome: 'refused', reason: 'account_not_empty' };
+		default:
+			return null;
+	}
+}
+
+/**
+ * WHAT WOULD JOIN. Read-only in the strongest sense: no row moves, the link is
+ * NOT marked claimed, and no `recovery_event` is written. Calling it twice is
+ * the same as calling it once, and calling it and then walking away leaves the
+ * link exactly as usable as it was.
+ */
+export async function previewClaimJoin(
+	rpc: RecoveryRpc,
+	presented: ClaimPresented
+): Promise<JoinPreviewResult> {
+	let raw: RawJoin | null;
+	try {
+		raw = await rpc<RawJoin | null>(
+			'claim_join_preview',
+			{ p_reveal_token: tokenOf(presented) },
+			'recovery.join.preview'
+		);
+	} catch (error) {
+		const refusal = joinRefusal(error);
+		if (refusal) return refusal;
+		throw error;
+	}
+	const read = readJoin(raw);
+	return isCollection(read) ? { outcome: 'available', preview: read.preview } : read;
+}
+
+/**
+ * THE MOVE. One transaction on the database's side: the items are re-parented
+ * onto the caller's vault, the manifest is written, and the link is spent.
+ *
+ * `resealed` carries one entry for every item whose body is envelope-sealed,
+ * already opened under the source vault and resealed under the destination's
+ * ACTIVE key (`./reseal.ts` — and read its header before touching this, because
+ * the AAD binds the vault id and a plain `update … set vault_id` would leave
+ * every sealed body permanently unopenable). An empty array is correct and
+ * ordinary: nothing seals on ingest today.
+ *
+ * `claim_join` re-counts the sealed rows itself and aborts the whole move if
+ * this set does not cover them. A half-move is the one outcome neither side may
+ * produce.
+ */
+export async function claimJoin(
+	rpc: RecoveryRpc,
+	presented: ClaimPresented,
+	resealed: readonly ResealedBody[] = []
+): Promise<JoinMoveResult> {
+	let raw: RawJoin | null;
+	try {
+		raw = await rpc<RawJoin | null>(
+			'claim_join',
+			{ p_reveal_token: tokenOf(presented), p_resealed: resealed },
+			'recovery.join.redeem'
+		);
+	} catch (error) {
+		const refusal = joinRefusal(error);
+		if (refusal) return refusal;
+		throw error;
+	}
+	const read = readJoin(raw);
+	return isCollection(read) ? { outcome: 'joined', preview: read.preview } : read;
 }
 
 /** Re-exported so routes need one import. */

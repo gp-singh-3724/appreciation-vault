@@ -11,8 +11,19 @@
 	/**
 	 * State said as a sentence about people, never as a status chip. DESIGN.md
 	 * §13 — the moment this reads as a dashboard the product has lost.
+	 *
+	 * THE TWO SENTENCES THAT USED TO BE FALSE. 'scheduled' said "It will reach
+	 * {name} on the day" and 'revealed' said "{name} has these now". Neither is
+	 * something this product does: `app.execute_reveal()` unlocks the messages on
+	 * the clock, and the recipient hears nothing until the organizer sends them
+	 * the link — there is no recipient address anywhere in the schema, and there
+	 * is not going to be one. So the sentence now ends with the step that is
+	 * actually left, and on the day itself it says that it is the day.
 	 */
-	function standing(state: string, recipientName: string): string {
+	function standing(
+		collection: { state: string; recipientName: string; isRevealDay: boolean; momentPassed: boolean }
+	): string {
+		const { state, recipientName, isRevealDay, momentPassed } = collection;
 		switch (state) {
 			case 'draft':
 				return 'Not shared yet.';
@@ -21,9 +32,15 @@
 			case 'moderating':
 				return 'Closed. Yours to read through.';
 			case 'scheduled':
-				return `Set. It will reach ${recipientName} on the day.`;
+				if (momentPassed) {
+					return `Open for ${recipientName} as soon as you send them the link.`;
+				}
+				if (isRevealDay) {
+					return `Today. The messages open on their own; you send ${recipientName} the link.`;
+				}
+				return `Set for the day. You send ${recipientName} the link when it comes.`;
 			case 'revealed':
-				return `${recipientName} has these now.`;
+				return `Ready for ${recipientName}. They see it when you send them the link.`;
 			default:
 				return '';
 		}
@@ -68,7 +85,7 @@
 						<Card sunken>
 							<span class="name">For {collection.recipientName}</span>
 							<span class="when">{formatLocalDate(collection.revealLocalDate)}</span>
-							<span class="standing">{standing(collection.state, collection.recipientName)}</span>
+							<span class="standing">{standing(collection)}</span>
 						</Card>
 					</a>
 				</li>

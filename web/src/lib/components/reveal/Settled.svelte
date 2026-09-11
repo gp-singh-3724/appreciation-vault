@@ -12,14 +12,29 @@
 	 * messages", no share prompt, no re-engagement hook (DESIGN.md §13). Two
 	 * links, both phrased as somewhere to go, never as something to do:
 	 *
-	 *   - the reader's own web vault, under a vault token;
+	 *   - the reader's own web vault, under a vault token. FIRST, AND IN THE
+	 *     ACCENT;
 	 *   - the claim, `/o/account/claim?token=…`, which is how these messages
 	 *     reach the Android app at all. The web reveal is the iPhone mitigation
 	 *     (TECH.md §4); the app is the product, and a recipient who has never
 	 *     signed in has no other way to bring the vault into it. The reveal
 	 *     link they are holding is their proof of possession — see the header
 	 *     of `supabase/migrations/0010_*.sql` for what that does and does not
-	 *     protect against.
+	 *     protect against. SECOND, AND QUIET.
+	 *
+	 * ── WHY THAT ORDER, WHICH IS THE REVERSE OF WHAT IT WAS ──
+	 *
+	 * `AuthCopy.kt`'s first rule is "never imply the vault is behind the
+	 * account": the messages open, read and export with no account at all, and
+	 * the screen that suggests otherwise is the screen that makes someone believe
+	 * they have lost a dead parent's words. Putting "Keep these in the app" in
+	 * the accent, first, with the account-free vault as the afterthought beneath
+	 * it, broke that rule by hierarchy while obeying it word for word — and the
+	 * ordering was wrong for the iPhone recipient twice over, since for her the
+	 * second link is the only one that opens anything today.
+	 *
+	 * So: where these already are, then what an account would add. Both still
+	 * render; only the weight moved.
 	 */
 	import { t } from './copy';
 
@@ -36,11 +51,11 @@
 <div class="settled">
 	<p class="title">{t('reveal_settled_title')}</p>
 	<p class="body">{t('reveal_settled_body')}</p>
-	{#if claimPath}
-		<a class="vault" href={claimPath}>{t('reveal_settled_keep')}</a>
-	{/if}
 	{#if vaultPath}
-		<a class="vault quiet" href={vaultPath}>{t('reveal_settled_vault')}</a>
+		<a class="vault" href={vaultPath}>{t('reveal_settled_vault')}</a>
+	{/if}
+	{#if claimPath}
+		<a class="vault quiet" href={claimPath}>{t('reveal_settled_keep')}</a>
 	{/if}
 </div>
 

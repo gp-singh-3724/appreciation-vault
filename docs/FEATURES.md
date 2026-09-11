@@ -39,6 +39,11 @@ Front door B — you seed it from what you have  → solo, instant, no social co
 B feeds A: a contributor shown their own vault can seed it in the same session instead of
 bouncing off an empty screen. This strengthens the growth loop in `IDEA.md` §5 considerably.
 
+*Corrected 2026-09-11:* until the two doors in §3.2, B fed A only on paper. A person who seeded a
+vault of their own — or who organised one collection — could never afterwards *receive* one on
+that account, because the claim refused an account that already held anything. Front door B cost
+you front door A, permanently and silently. §3.2 is what makes this sentence true.
+
 **The risk this creates:** a junk drawer, and self-authored content crowding out the words that
 actually work. Two mechanisms, both non-negotiable and both in §3:
 
@@ -93,6 +98,10 @@ Sketch, not a schema. The named fields are the load-bearing ones.
 corrections are marked and explained in §3.1 — several are the difference between a working
 product and a silent data-loss bug.
 
+**Corrected again 2026-09-11.** This section used to be read — by the text and by the code — as
+*one collection makes one vault.* It does not. **A person has one vault; a collection lands in
+it.** That is §3.2, and it is the single fundamental change the product study returned.
+
 ```
 Person
   id, display_name
@@ -101,7 +110,9 @@ Person
   may exist with no account — a contributor who never signed up is still a Person
 
 Vault
-  id, owner_person_id, surfacing_prefs
+  id, owner_person_id, surfacing_prefs   ← UNIQUE on owner_person_id. ONE per
+                                            person, for life. Never one per
+                                            collection (§3.2)
   change_clock                ← the monotonic stamp source (TECH.md §5.1)
   sync_epoch                  ← bump forces every client to full-resync
   purged_before               ← tombstones older than this are gone
@@ -148,6 +159,9 @@ Relationship
 
 Collection
   id, organizer_person_id, recipient_person_id, recipient_vault_id
+                              ↑ a POINTER to the recipient's one vault. The
+                                collection lands there; it does not own it,
+                                and creating one need not mint one (§3.2)
   occasion, deadline_at
   reveal_local_date, reveal_local_time, reveal_timezone   ← the INTENT
   reveal_at                   ← DERIVED from the above, recomputed nightly
@@ -209,6 +223,110 @@ ScheduledJob
 - **`author_revocable` had no mechanism.** A contributor has no account and no way back in, so
   the flag was decorative. It needs a receipt token issued at submit time.
 
+### 3.2 A person has one vault; a collection lands in it
+
+*Corrected 2026-09-11. The owner's decision is `review/DECISIONS-2026-09-11.md`; the eight-lens
+study that found this is `review/STUDY-IMPROVEMENTS.md`.*
+
+**The invariant, which was always in the schema.** `vault_owner_person_id_key`
+(`0001_schema.sql:211`) is a UNIQUE index on `vault.owner_person_id`: **one vault per person, for
+life.** There is no second vault and no mechanism for making one. `Collection.recipient_vault_id`
+is therefore a *pointer* to the recipient's one vault, and `Item.collection_id` is nullable for
+the same reason P1 gives — a collection is one way items come into existence, never the container
+they live in.
+
+**What contradicted it.** `public.create_collection` (`0005`) minted a fresh person *and* a fresh
+vault on every call, unconditionally. Both statements can only be true if a person receives at
+most one collection in their life. And because `app.adopt_person`'s emptiness scan reads every
+single-column foreign key pointing at `person` or `vault` out of `pg_constraint` — which includes
+`collection.organizer_person_id`, `item.author_person_id` and `relationship.person_id` — the wall
+is hit in **month one, not year two**: organize one collection, or seed a vault of your own, and
+you can never afterwards *receive* one on that account. The first cohort of friends collecting for
+each other are precisely the people that locks out.
+
+**The decision: both doors.** Each handles one case, and only one of them ever moves a row.
+
+**Door A — target an existing recipient at creation. Zero rows move.** An organizer creating a
+collection may point it at a person they have **already collected for**: the new collection
+carries that person's existing `recipient_person_id` and `recipient_vault_id`, contributions land
+straight in the vault that is already theirs, and there is no claim step and nothing to migrate.
+This is the year-two birthday, and it is the whole of the same-organizer case.
+
+> **Security scope, non-negotiable.** `0008` §4 deliberately closed the write-into-an-existing-
+> vault door at creation time, and Door A must not reopen it. The candidate set is exactly *the
+> people this organizer has collected for*, resolved server-side by
+> `collection.organizer_person_id = the caller`. Never an arbitrary vault id in a request, never a
+> lookup by name, address or phone, never a search box, never a list that grows by guessing an id.
+> The scoping is sufficient precisely because it grants the organizer no reach they did not
+> already have — they filled that vault once already. `person` is still not a directory.
+
+**Door B — a consented join at claim. The only path that moves rows.** Today a claim by an
+account that already holds a vault here raises `AV004 account_not_empty` and dead-ends in *"sign
+in with an address you have not used here before"* — i.e. it tells a person to keep their life in
+two accounts. Instead, the claimant is shown what is on offer — **how many messages and which
+occasion, never a word of the messages** — and decides: *"These 14 messages were collected for
+you. Add them to your vault?"* On yes, the collection joins the vault they already own. This
+covers a different organizer each year, the self-seeder who later receives, and the organizer who
+later receives.
+
+Four rules ride on Door B. All four are load-bearing and none is a detail:
+
+1. **Never automatic.** Everybody who already holds a vault here is an organizer or a
+   self-seeder — which is to say, exactly the people standing in the WhatsApp group the link was
+   pasted into. An automatic join would serve the *leaker*: it would spend the link, lock the real
+   recipient out by `AV003`, and leave the repair as surgical extraction from a third party's
+   intimate vault. Consent is what makes a wrong join visible in the moment; the manifest is what
+   makes it survivable afterwards.
+2. **One-shot stays one-shot.** "Claimed" means **ever adopted**, per the `recovery_event` audit
+   trail — not "currently bound". `person.auth_user_id` is `ON DELETE SET NULL`, so a
+   binding-only check lets a spent link claim again after an account deletion;
+   `supabase/tests/06_vault_claim.sql` TEST 25 proves it. A join writes its audit row against the
+   **link's** person row, so that check keeps biting after the join has moved everything
+   elsewhere.
+3. **Reversible, with a manifest.** The join writes collection, from-vault, to-vault and
+   key_version to `recovery_event`; `item.collection_id` identifies every row it touched.
+   `RUNBOOK.md` §5.6 is how it is read and undone. That undo is where *"nothing is lost"* is
+   actually at stake.
+4. **The identity that survives is the claimant's.** The join does not bind the claimant to the
+   collection-minted person row; it moves the collection to the person row they already have, and
+   releases the collection-minted person and its now-empty vault the way `app.adopt_person` does —
+   detached, never deleted (`RUNBOOK.md` §6.4).
+
+**Why the move cannot be an `UPDATE item SET vault_id`.** Bodies are sealed with the vault's DEK
+and the AES-GCM AAD binds **(vault_id, item_id, key_version)** — `worker/src/crypto/envelope.ts`,
+`envelopeAad()`. That binding is the point: it converts "copy a ciphertext into another vault's
+row and read it under your own ACL" into a tag-check failure. So rewriting `vault_id` alone leaves
+every moved body permanently unopenable, and nothing notices until the recipient taps the card.
+
+The move is a **reseal**: open each body under the *source* context (source vault's DEK at the
+item's `body_key_version`), re-seal under the *destination* context (destination vault's active
+DEK, same item id, the destination's version), and write `body_sealed`, `body_key_version` and
+`vault_id` in one transaction. It is the operation `worker/src/crypto/rotation.ts` already
+performs for a DEK rotation — every row opened under its own AAD and re-sealed under its own AAD,
+so the rotation cannot launder a row swap — with the vault id changing as well as the version.
+What follows from that, and must not be discovered later:
+
+- It is a **fourth privileged server-side decrypt path**. `TECH.md` §6.2 named three. It writes an
+  `app.key_access_audit` row like the other three.
+- The manifest records the **destination key_version**, because a DEK rotation may run between the
+  join and the undo, and the undo has to know what it is reversing.
+- Everything vault-scoped travels with the items: `item_media` and `media_object` (`vault_id`,
+  plus `wrapped_object_key` / `key_version` once object keys are actually written — they are null
+  today), one `relationship` row per author in the destination vault, and the `collection` row's
+  own `recipient_person_id` and `recipient_vault_id`.
+- Stamps and tombstones are not optional. `app.stamp()` allocates the destination vault's
+  `updated_at` so the destination's sync cursor sees the arrival (`TECH.md` §5.1), and the source
+  vault gets tombstones so any device that ever held those rows drops them. In Door B the source
+  vault has no device — it is the collection-minted vault of a person who never signed in — but
+  the undo reverses the direction, and then the destination *is* a live device.
+
+**What neither door changes.** Organizer-led collection over two opaque hash-stored links. No
+contacts, no friend list, no phone identity, no app-to-app send, no recipient-initiated flow, no
+directory. Contributors never authenticate. Reveal links and vault tokens never expire, on
+purpose. Surprise by default: nothing outbound names the recipient. And no counter, badge, streak,
+dot or feed anywhere (`DESIGN.md` §13) — the join's "14 messages" is a sentence a person is
+answering yes or no to, once, not a number displayed on a surface.
+
 ---
 
 ## 4. The full feature map
@@ -224,10 +342,16 @@ Each row is decided in principle. The stage column is when it gets built.
 | Import saved screenshots of kind messages | 1 |
 | Direct message into someone's existing vault | 2 |
 | Standalone "write something for X" link, no collection | 2 |
-| Annual re-collection on the same birthday | 2 |
+| Annual re-collection on the same birthday — **the model half is Stage 1** (§3.2, Door A) | 1 / 2 |
 | Bulk import from email or a chat export | 2 |
 | QR code at a physical event — wedding, funeral, farewell | 2 |
 | Clinician-issued setup link | 3 |
+
+*On annual re-collection:* what Stage 1 ships is the **ability** for a second collection to land
+in a vault that already exists — Door A when it is the same organizer, Door B when it is not
+(§3.2). What waits for Stage 2 is the *prompting*: the organizer's annual reminder in §4.5. The
+distinction matters because the model half was the part that could not be retrofitted, and it is
+the part `STRATEGY.md` §3 calls the entire wedge.
 
 ### 4.2 Composition — quality of what gets written
 
@@ -287,6 +411,11 @@ No mood detection, no inference, at any stage.
 | Shared occasions calendar | 2 |
 | Therapist referral channel | 3 |
 
+*Unblocked 2026-09-11:* the reciprocity prompt and the annual reminder both end in "…so collect
+for them", and both used to walk the person they served into a vault they could never receive
+into (§3.2). They are still Stage 2 features; they are no longer features that would have made
+the product worse when they shipped.
+
 ### 4.6 Trust and safety — not futuristic, required
 
 A "write anything to this person" link is an abuse vector. This is not optional work.
@@ -302,6 +431,36 @@ A "write anything to this person" link is an abuse vector. This is not optional 
 | Coercion: an abuser filling someone's vault | 2 |
 | Minors | 2 |
 | Duty-of-care review before any Stage 3 feature ships | 3 |
+
+#### Open question: what does *block* mean when one human is several person rows?
+
+**This is not decided. The decision brief is `review/BLOCK-IDENTITY-2026-09-11.md`; the owner has
+to pick.** It is written here because the one safety control `IDEA.md` §6.2 demands has a hole in
+it, and a hole in a safety control that is not written down is a hole nobody remembers.
+
+**The current behaviour, exactly.** `public.block_contributor(vault_id, person_id,
+remove_items)` sets `relationship.state = 'blocked'` for **that one `person_id`** and removes
+items whose `author_person_id` is **that one `person_id`**. Nothing links two person rows that are
+the same human, because nothing in this product knows two person rows are the same human:
+`person` carries `display_name`, `timezone` and `locale`, and a contributor has no account, no
+address and no phone by design (`TECH.md` §8). So:
+
+- `submit_contribution` inserts a **fresh person row per submission**, so one aunt writing twice
+  in one collection is already two rows and a block on one leaves the other's message in place.
+  The hole predates §3.2 — it is not created by the join.
+- §3.2 widens it. Once collections from different organizers land in one vault, the same human can
+  appear once per collection, and a block set on this year's row does not hold for last year's.
+
+**Two facts that constrain every option.** A block that removes items calls `app.remove_item`,
+which **deletes the row** and leaves a contentless tombstone — the words are gone, recoverable
+only from a backup. And nothing can un-block: `blocked_at` is not in the `authenticated` UPDATE
+grant while `relationship_blocked_at_shape` requires it whenever `state = 'blocked'`, so moving a
+relationship back to `active` is a `service_role` operation. A block is therefore the least
+reversible thing a recipient can do in this product, which is exactly why the fan-out question
+cannot be answered by guessing.
+
+Until it is decided, say nothing in any UI that implies a block covers a person rather than a
+message's author row.
 
 ### 4.7 Trusted circle — Stage 2, opt-in
 

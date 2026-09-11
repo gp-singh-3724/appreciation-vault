@@ -299,6 +299,34 @@ tested.
   placeholder is gone, and must not "fix" it. The rename is a gate before the first upload.
 - **There is no git remote.** Consequently no run of either workflow has ever happened. §5.
 
+#### What has to be true of the contributor link
+
+The domain is the owner's decision and nothing here can force it. What *can* be written down in
+advance is the spec the link has to meet, because the link is the entire first impression: for 30–60
+relatives the product **is** one URL pasted into a WhatsApp group, and `TECH.md` §7.2 already calls
+a `*.pages.dev` or `*.supabase.co` address the thing that reads as phishing, loses clicks and
+previews badly. Eleven requirements, the last column being the only part of this that is a CI
+question.
+
+| # | Has to be true | Checkable |
+| --- | --- | --- |
+| 1 | A neutral domain the owner controls, on HTTPS with a valid certificate, resolving on both the apex and `www` | smoke test, needs the domain |
+| 2 | The path is short and boring — `/c/<token>` — with the token in the **path** and nothing in a query string. Autolinkers truncate and mangle query strings, and a half-pasted `?t=` is an AV003 in front of the whole group | route test, now |
+| 3 | The link resolves **forever**, through every later domain move, by permanent redirect (`TECH.md` §7.2: link domains are permanent liabilities, not branding) | smoke test, needs the domain |
+| 4 | A preview card exists at all: `og:title`, `og:description`, `og:image`, `og:url`, `twitter:card` | route test, now |
+| 5 | Those tags are emitted **only** in the `/c/[token]` page head. Never in `app.html`: a global block would put a preview card on `/r/` and `/v/`, which are the recipient's own words, and a forwarded preview of those is a leak nobody can take back | route test, now — assert `/`, `/r/[token]`, `/v/[vaultToken]` emit none |
+| 6 | The image is **static**: one file, same bytes for every collection, no token in its URL, no message content, no recipient name or photo. Absolute `https://` URL (relative fails in most unfurlers), ~1200×630, under ~300 KB, `image/png` or `image/jpeg`, fetchable with no cookies | route test now for the tag shape; the fetch needs the domain |
+| 7 | The title and description name **no recipient** and carry **no count** — surprise is the default (`STRATEGY.md` §3 decision 8) and a number turns the thing into a score (`DESIGN.md` §13). They must also be true sentences about what the page asks of the reader | route test, now |
+| 8 | No token, and no value read out of `collection_preview`, appears in any tag, including `og:url` | route test, now |
+| 9 | `noindex, nofollow, noarchive, noimageindex` and the `no-store` / `no-referrer` headers stay exactly as they are, and `robots.txt` keeps disallowing everything. A crawler **fetch** is not an index entry; the two are unrelated decisions and only one of them is being changed | route test, now |
+| 10 | The page is server-rendered, so the tags are in the first response. Unfurlers do not run JavaScript | already true of the route; assert the tags appear in the raw HTML, not after hydration |
+| 11 | Fetching the preview burns nothing: `collection_preview` resolves the link with `p_consume = false` (0003 §2, 0008 §1), so a crawler cannot consume a submission slot, and an unfurl must not count as a view anywhere | SQL suite, now (`tests/04` TEST 13b) |
+
+The recipient's photo in the card is a different and much larger thing wearing the same label —
+`person` has no avatar column, so it is a migration, an organizer upload path, a token-gated
+serving path, and moderation of a third party's image. It is queued, not dropped, and the faceless
+header is what `DESIGN.md` §10 and the artboards already assume.
+
 ### 4.3 Structurally out of reach
 
 - **iOS.** No Xcode, no iOS source set, and adding one is out of scope (`TECH.md` §9 defers an

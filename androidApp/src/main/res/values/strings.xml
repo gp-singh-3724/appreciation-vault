@@ -74,7 +74,7 @@
          on the server, on purpose, so they are one sentence here. -->
     <string name="auth_claim_error_not_found">That link did not match a collection. Check it is the whole link, or ask the person who sent it for a new one.</string>
     <string name="auth_claim_error_taken">This collection has already been claimed. If that was not you, tell the person who organised it — they can send a new link.</string>
-    <string name="auth_claim_error_not_empty">This account already holds a vault with things in it, so the collection cannot be moved into it. Write to us and a person will help.</string>
+    <string name="auth_claim_error_not_empty">This account already holds a vault. Open the link on the web to add these messages to it — they will sit alongside what is already there.</string>
     <string name="auth_claim_error_not_signed_in">Sign in first, then the link can be used.</string>
     <string name="auth_claim_error_unavailable">That could not be done just now. The link still opens the messages in a browser; try here again later.</string>
 

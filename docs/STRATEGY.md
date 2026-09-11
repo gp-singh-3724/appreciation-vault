@@ -55,7 +55,7 @@ product.
 Run **20–30 real collections manually.** A form, a spreadsheet, and a hand-built page or PDF
 delivered to the recipient. Real birthdays, real people, mostly people you know.
 
-You are testing three things and nothing else:
+The **gate** is three things and nothing else:
 
 | Question | What a pass looks like |
 | --- | --- |
@@ -69,6 +69,50 @@ in `IDEA.md` §7 is precisely the thing this stage catches before it costs you s
 
 **Gate to Stage 1:** contributors write, and the messages are specific.
 
+#### Also ask these, because only Stage 0 can answer them
+
+None of the seven below is a gate. They are the questions that are **free to ask while you are
+standing in the middle of 20–30 real collections and impossible to recover afterwards** — once
+code is doing the asking, each one becomes a guess that some shipped behaviour is already
+defending. Ask them in the same conversation that thanks people, write the answers in the same
+spreadsheet as the corpus, and record the refusals and the silences too: a "no" here is the
+cheapest information in the entire project.
+
+1. **"Would you put this on your home screen — and who else sees your home screen?"** The Stage 2
+   gate is "people open the vault on ordinary days", and a failed gate there is ambiguous: it can
+   mean the ambient layer is unwanted, or only that it does not exist yet. This question
+   distinguishes the two before a widget is built, and the second half is the answer that matters
+   in a house where one phone is passed around — the words are a private thing arriving on a
+   surface other people look at.
+2. **How many contributors needed someone else to write for them — who wrote it, and in what
+   language?** One niece typing for a grandmother, in whichever of their two languages the
+   *typist* found easier, is a different product from one person writing for themselves. This
+   sizes the scribe question and the voice question without building either, and it is invisible
+   from the corpus: a scribed message looks like any other row.
+3. **Refusal-to-type rate, and spoken-versus-typed specificity.** Count the people who agree and
+   then write nothing. Accept WhatsApp voice notes out of band, transcribe them by hand, and
+   code them for concrete events against the typed ones. If spoken contributions come back *more*
+   specific, or if offering dictation does not rescue a high refusal rate, voice is not a Stage 2
+   nicety — it is fundamental, and the item model already carries media for exactly that reason.
+4. **"What do you already keep?"** The screenshots folder, the saved chat, the starred WhatsApp
+   messages, the box of cards in a cupboard. `FEATURES.md` §6 says this is what sizes front door B
+   — keeping a vault of your own with nobody organising anything — before a line of it is built.
+5. **Does any contributor object to the organizer reading what they wrote, or ask for their name
+   not to be shown?** Observable only once the organizer can actually see names, which is one more
+   reason blind moderation was the wrong shape. Even one occurrence changes what the contributor
+   page must say *before* someone starts writing.
+6. **Did the organizer remember the morning?** In Stage 0 you are the scheduler, so this is the
+   only time it can be measured at all. Per collection, record whether the organizer needed a
+   nudge, how late the hand-off was, and what their own clock said when it was due — 09:00 in the
+   recipient's timezone is routinely 03:30 where the organizer is. That number decides how much
+   reminding v1 owes them, and it is unmeasurable the moment software starts doing the reminding.
+7. **Does a message nobody asked for read as a gift or an intrusion?** With consent, hand one
+   person one message on an ordinary day — chosen by you, not by them, with no occasion attached —
+   and ask afterwards how it landed. Nothing here detects anything and nothing is inferred from
+   their answer (§3 decision 9 is not negotiable); the question is only whether an *unchosen*
+   message is welcome, and that single answer is what the ambient layer of Stage 2 stands or falls
+   on. It costs one message to ask now and a shipped feature to ask later.
+
 ### Stage 1 — The gift product
 
 Organizer-led birthday collections. Web contributor form, Android vault app, free.
@@ -77,6 +121,12 @@ Scoped in §4 below.
 **Gate to Stage 2:** organizers repeat (a person who ran one collection runs another), and
 contributors open their own empty vault at a measurable rate. That second number is the viral
 loop; if it is near zero the loop is imaginary and growth has to be bought.
+
+*Note on measuring the first number, added 2026-09-11:* a repeat collection is now either a new
+recipient or the **same** recipient a year on (§3, Door A). Count both, and keep them apart — an
+organizer who collects for the same person twice is evidence for recurrence, which is the wedge;
+an organizer who collects for two different people is evidence for the loop. They are different
+claims and one number hides which of them happened.
 
 ### Stage 2 — The vault becomes something you keep
 
@@ -88,7 +138,11 @@ This is where therapeutic value actually lands, and it is where most of the hard
 - **Per-contributor controls** — archive, hide, "never surface unprompted." (`IDEA.md` §6.2)
 - **Messages outside occasions** — someone can add to your vault any day, not just birthdays.
 - **Annual re-collection** — the birthday comes round again. This is what makes the vault
-  *grow*, and it is the entire difference between this and Kudoboard.
+  *grow*, and it is the entire difference between this and Kudoboard. *Amended 2026-09-11: the
+  model half of this is Stage 1, not Stage 2. A second collection can land in a vault that
+  already exists as of the two doors in §3 and `FEATURES.md` §3.2; what is still Stage 2 is the
+  reminding — the organizer's annual prompt. The order matters, because the model half was the
+  only part that could not be retrofitted.*
 
 **Gate to Stage 3:** people open the vault on ordinary days, not just at the reveal. If the only
 opens are the reveal, you have built a nicer greeting card and should be honest about that.
@@ -147,6 +201,39 @@ the best!" — which is exactly the praise that fails `IDEA.md` §3, Problem 3. 
 entirely in the prompt design** (§4.1). If the prompts work, birthday is the best wedge. If they
 do not, no occasion saves you.
 
+### How the recurrence actually works — decided 2026-09-11
+
+The three grounds above all rest on one sentence: *the same vault fills again next year.* Until
+2026-09-11 the code could not do it. `create_collection` minted a fresh person and a fresh vault
+on every call, and the claim refused any account that already held anything — so organizing one
+collection, or seeding a vault of your own, permanently disqualified you from ever receiving one.
+Year two told the recipient, verbatim, to sign in with an address they had not used here before.
+Recurrence was not a Stage 2 feature waiting to be built; it was foreclosed. The 8-lens product
+study of 2026-09-11 found it, and the owner's decision (`review/DECISIONS-2026-09-11.md`) is
+**both doors**. The object model and the security scoping are `FEATURES.md` §3.2.
+
+Which door serves which case:
+
+| The case | Door | What happens |
+| --- | --- | --- |
+| Same organizer, next year's birthday — the wedge in its pure form | **A** | The organizer points the new collection at someone they have already collected for. Contributions land in the vault that is already theirs. No claim, no rows moved, nothing to undo |
+| Same organizer, a different occasion for the same person | **A** | Identical. `collection.occasion` changes; the vault does not |
+| A different organizer this year — a sibling takes a turn, or a friend | **B** | The recipient claims with the account they already have, and is asked whether to add the new collection to their vault. Consented, logged, reversible |
+| The self-seeder (front door B) who is later collected for | **B** | Same. Seeding a vault of your own no longer costs you the ability to receive one |
+| The organizer who is later collected for — the first cohort, collecting for each other | **B** | Same. This is the common case in Stage 0 and Stage 1, not an edge |
+| A recipient who has never signed in at all, second collection | **A**, if that organizer ran the first one | Otherwise it is the ordinary unclaimed flow, and the two collections land in two vaults until whoever claims joins them |
+
+Door A is the cheap correct answer and it moves nothing. Door B is the only path that moves rows,
+so every safeguard concentrates there: never automatic, consented in words, a manifest in
+`recovery_event`, and an undo (`RUNBOOK.md` §5.6). The keepsake promise is *nothing is lost*, and
+a cross-vault move is the one operation in the product that could break it — which is why it is
+the one operation with a written reversal.
+
+**What this does not license.** No contact list, no directory, no lookup and no search: Door A's
+candidate set is the organizer's own prior recipients and nothing wider. The link shape, the
+never-expiring links, surprise-by-default and the absence of any counter or feed are all
+unchanged. Recurrence is a property of the object model, not a new surface.
+
 ### Why organizer-led
 
 This is the quiet fix for the hardest problem in the whole idea. `IDEA.md` §3 Problem 1: asking
@@ -184,7 +271,10 @@ missed birthday is not recoverable. See `TECH.md` §7.1 and `RUNBOOK.md` §0.
 Ship exactly this. Nothing else.
 
 **Organizer**
-- Create a collection: recipient's name, birthday, a photo, a deadline.
+- Create a collection: recipient's name, birthday, a photo, a deadline. Or — added 2026-09-11 —
+  point it at **someone you have collected for before**, and it lands in the vault they already
+  have (§3, Door A). That list is your own past recipients and nothing else; there is no lookup,
+  no search and no directory.
 - Get a link. Share it wherever they already talk to people.
 - See who has written, nudge who has not.
 - Book the reveal: pick the day. Nothing is charged — the product is free (§3). Once the day is
@@ -198,6 +288,8 @@ Ship exactly this. Nothing else.
 
 **Recipient**
 - Reveal on the day. Messages one at a time, never a scrolling wall.
+- **One vault, for life.** A second collection — this year's, or a different organizer's — is
+  added to it, after being asked (§3, Door B). Never a second account.
 - Android app: the vault. Read, revisit, archive per contributor.
 - **Add their own** — photo, note, milestone, or a saved screenshot of a kind message. Four
   types, one flow. This is the wide-vault decision (`FEATURES.md` §1.1) and it means a vault is
