@@ -3,12 +3,17 @@ import { fail } from '@sveltejs/kit';
 import { log } from '$lib/log';
 import { getLocale } from '$lib/paraglide/runtime';
 import { DB_ANCHOR_ID } from '$lib/components/contribute/anchors';
+import { correlationId } from '$lib/server/crypto';
+import { ConfigError, serverConfig } from '$lib/server/env';
+import { attachmentFromForm, type Attachment } from '$lib/server/media/attach';
+import { commitAfterSubmit } from '$lib/server/media/commit';
+import { mediaCommitterFor } from '$lib/server/media/commit.server';
+import { RATE_LIMITS, rateLimiterFor } from '$lib/server/ratelimit';
 import {
 	collectionPreview,
 	submitContribution,
 	LinkUnavailable,
-	TooManySubmissions,
-	type MediaRef
+	TooManySubmissions
 } from './rpc.server';
 
 /**
@@ -69,27 +74,57 @@ export const load: PageServerLoad = async ({ params }) => {
 	}
 };
 
-/** At most one attachment in v1 (STRATEGY.md §3, decision 7; the RPC enforces it too). */
-function parseMedia(raw: FormDataEntryValue | null): MediaRef[] {
-	if (typeof raw !== 'string' || raw.length === 0) return [];
+/**
+ * At most one attachment in v1 (STRATEGY.md §3, decision 7; the RPC enforces it
+ * too), and it is a signed DESCRIPTOR from /c/<token>/media or nothing. The
+ * three values `submit_contribution` records come out of the signature — the
+ * server's own statement about bytes it stored — never out of the form. A
+ * client-written `{ r2_key, mime, byte_size }` is refused; see
+ * `$lib/server/media/attach.ts`.
+ *
+ * A photo that cannot be vouched for is dropped, never a reason to reject the
+ * words it was attached to.
+ */
+async function attachment(
+	raw: FormDataEntryValue | null,
+	token: string,
+	platform: App.Platform | undefined
+): Promise<Attachment | null> {
+	if (typeof raw !== 'string' || raw.length === 0) return null;
+	let config;
 	try {
-		const parsed: unknown = JSON.parse(raw);
-		if (typeof parsed !== 'object' || parsed === null) return [];
-		const m = parsed as Record<string, unknown>;
-		if (typeof m.r2_key !== 'string' || typeof m.mime !== 'string') return [];
-		const size = Number(m.byte_size);
-		if (!Number.isFinite(size) || size <= 0) return [];
-		return [{ r2_key: m.r2_key, mime: m.mime, byte_size: size }];
-	} catch {
-		// A photo that cannot be parsed is dropped, never a reason to reject the
-		// words it was attached to.
-		return [];
+		config = serverConfig(platform);
+	} catch (err) {
+		if (err instanceof ConfigError) {
+			log('warn', 'contribution_media_dropped', { reason: 'unconfigured' });
+			return null;
+		}
+		throw err;
 	}
+	// `p_consume = false`: binding the descriptor to its collection costs no slot.
+	const { collectionId } = await collectionPreview(token);
+	const { attachment, dropped } = await attachmentFromForm(config, raw, collectionId);
+	if (dropped === 'invalid') log('warn', 'contribution_media_dropped', { reason: 'invalid' });
+	return attachment;
 }
 
 export const actions: Actions = {
-	default: async ({ request, params }) => {
+	default: async ({ request, params, platform, getClientAddress }) => {
 		const form = await request.formData();
+
+		/*
+		 * FEATURES.md §4.6 — "write anything to this person" is an abuse vector.
+		 * Same rule as the JSON path (/api/contribute/submit), keyed by link and
+		 * address: one address cannot flood one vault and cannot fan out across
+		 * many. The authoritative caps stay in the database (`max_submissions`,
+		 * and the per-minute burst check inside `app.resolve_link()`). The key
+		 * is a sha256 derivative of the link, never the secret itself.
+		 */
+		const verdict = await rateLimiterFor(platform).consume(
+			`submit:${await correlationId(params.token)}:${getClientAddress()}`,
+			RATE_LIMITS.submit
+		);
+		if (!verdict.allowed) return fail(429, { reason: 'busy' as const });
 
 		const promptId = String(form.get('prompt_id') ?? '');
 		const whatHappened = String(form.get('what_happened') ?? '');
@@ -121,6 +156,18 @@ export const actions: Actions = {
 			return fail(400, { reason: 'empty' as const });
 		}
 
+		let attached: Attachment | null = null;
+		try {
+			attached = await attachment(form.get('media'), params.token, platform);
+		} catch (err) {
+			if (err instanceof LinkUnavailable) return fail(403, { reason: 'link' as const });
+			// Any other failure to vouch for the photo drops the photo, not the words.
+			log('warn', 'contribution_media_dropped', {
+				reason: err instanceof Error ? err.name : 'unknown'
+			});
+			attached = null;
+		}
+
 		try {
 			const { receiptSecret } = await submitContribution({
 				secret: params.token,
@@ -132,8 +179,19 @@ export const actions: Actions = {
 				// collection's own zone, so a junk value is harmless.
 				authorTimezone: timezone.length > 0 ? timezone : null,
 				bodyLang: getLocale(),
-				media: parseMedia(form.get('media'))
+				media: attached ? [attached.args] : []
 			});
+
+			// The words are written. Promote the photo, and never un-succeed the
+			// write over it — `commitAfterSubmit` logs and does not throw.
+			if (attached) {
+				await commitAfterSubmit(mediaCommitterFor(platform), {
+					r2Key: attached.args.r2_key,
+					contentHashHex: attached.contentHashHex,
+					byteSize: attached.args.byte_size
+				});
+			}
+
 			return { sent: true as const, receiptSecret };
 		} catch (err) {
 			if (err instanceof LinkUnavailable) return fail(403, { reason: 'link' as const });

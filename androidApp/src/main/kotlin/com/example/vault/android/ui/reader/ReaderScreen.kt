@@ -39,6 +39,7 @@ import com.example.vault.android.ui.model.ReaderCard
 import com.example.vault.android.ui.model.ReaderThread
 import com.example.vault.android.ui.support.Gap
 import com.example.vault.android.ui.support.IconTapTarget
+import com.example.vault.android.ui.support.PhotoDecoder
 import com.example.vault.android.ui.support.VaultCard
 import com.example.vault.android.ui.support.VaultIcon
 import com.example.vault.android.ui.support.VaultPhoto
@@ -120,6 +121,18 @@ fun ReaderScreen(
     // IDs only. FEATURES.md §3: a SurfacingEvent carries an item id and never any content, not
     // even here.
     LaunchedEffect(card.itemId) { onSurfacingOutcome(card.itemId, SurfacingOutcome.SHOWN) }
+
+    // The neighbours' photographs, decoded at card width before they are asked for — and ONLY
+    // the neighbours. The card on screen decodes itself inside `VaultPhoto`; everything further
+    // away stays on disk. This is the whole of the memory story for a long thread: three
+    // bitmaps at card width, never twenty at full resolution.
+    val cardWidthPx = with(density) { AvSpacing.Component.cardWidth.dp.roundToPx() }
+    LaunchedEffect(bounded, cards) {
+        for (neighbour in listOf(bounded + 1, bounded - 1)) {
+            val path = cards.getOrNull(neighbour)?.photo?.localPath ?: continue
+            PhotoDecoder.warm(path, cardWidthPx)
+        }
+    }
 
     fun move(delta: Int) {
         val next = bounded + delta

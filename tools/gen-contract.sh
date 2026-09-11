@@ -49,7 +49,8 @@ views="$(pg_query "$VIEW_SQL" | tr -d '\r')"
 
 mkdir -p "$OUT_DIR"
 
-TMP="$(mktemp -d -t avault-contract)"
+# Portable across BSD and GNU mktemp — see gen-types.sh.
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/avault-contract.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
 manifest_entries=()

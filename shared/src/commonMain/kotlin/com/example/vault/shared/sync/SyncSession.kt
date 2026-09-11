@@ -34,6 +34,10 @@ sealed class PullStep {
  * 2. *Field deltas, never whole rows.* Enforced by [MutableField] on the push side.
  * 3. *Archive and hide are not tombstones.* [PullPage.items] and [PullPage.tombstones] are
  *    separate lists of separate types; a state change can only arrive as the former.
+ *
+ * And one rule of its own: **a page that reached this class is never thrown away.** Its upserts
+ * are idempotent, so writing them can only ever repeat work; withholding them can lose a
+ * message. The cursor is the only thing this class will refuse to move.
  */
 class SyncSession(
     private val vaultId: VaultId,
@@ -46,10 +50,28 @@ class SyncSession(
     /** The epoch this session believes it is synced against. Null until the first page. */
     private var knownEpoch: Long? = null
 
-    /** The last cursor successfully committed, decoded. Guards against a server replaying pages. */
+    /** The last cursor accepted, decoded. Guards against a server replaying pages. */
     private var lastCursor: SyncCursor? = null
 
     private var pageIndex = 0
+
+    /**
+     * Pages of a full resync, held back until the last one arrives.
+     *
+     * The cache is not cleared when a resync is *detected*; it is replaced when the resync
+     * *completes*, in one transaction. Between the two the owner keeps reading what they had.
+     * A device that reaches for the vault at 3am on a bad connection must find it there, and a
+     * resync that clears first and refetches second leaves it empty for exactly as long as the
+     * network takes — or forever, if the network never comes back. Nothing is persisted while
+     * this is non-null, so a rebuild abandoned half-way (a dead network, a killed process, the
+     * engine's page budget) leaves both the cache and the sync state as they were, and the next
+     * run detects the same mismatch and starts again.
+     */
+    private var rebuild: Rebuild? = null
+
+    private class Rebuild(val epoch: Long) {
+        val pages = ArrayList<PullPage>()
+    }
 
     /** The first request. Resumes from whatever this device already committed. */
     fun start(): PullRequest {
@@ -57,6 +79,7 @@ class SyncSession(
         knownEpoch = state?.epoch
         lastCursor = SyncCursorCodec.decode(state?.cursor)
         pageIndex = 0
+        rebuild = null
         log.info(
             LogEvent.SYNC_PULL_STARTED,
             logFields {
@@ -79,10 +102,11 @@ class SyncSession(
         require(page.vaultId == vaultId) { "page belongs to a different vault" }
 
         if (requiresFullResync(page)) {
-            store.transaction {
-                clearVault(vaultId)
-                writeSyncState(SyncState(vaultId, cursor = null, epoch = page.epoch))
-            }
+            // Begin — or, if the epoch moved again mid-rebuild, restart — a rebuild. Nothing is
+            // cleared here. The page just received was built against an epoch this device can no
+            // longer reconcile with, so it is dropped and the stream restarts from the beginning
+            // of the new epoch; what it delivers is held until it is complete.
+            rebuild = Rebuild(page.epoch)
             knownEpoch = page.epoch
             lastCursor = null
             pageIndex = 0
@@ -93,8 +117,6 @@ class SyncSession(
                     put(LogKey.EPOCH, page.epoch)
                 },
             )
-            // Restart the stream from the beginning of the new epoch. The page just received was
-            // built against an epoch this device can no longer reconcile with, so it is dropped.
             return PullStep.Continue(PullRequest(vaultId, cursor = null, limit = pageSize))
         }
 
@@ -104,9 +126,31 @@ class SyncSession(
         // stalled stream. A page that carries rows or claims more while failing to advance is.
         val stalled = next != null && previous != null && next <= previous &&
             (page.hasMore || page.rowCount > 0)
+
+        rebuild?.let { return applyDuringRebuild(it, page, next, previous, stalled) }
+
+        store.transaction {
+            write(page)
+            // The cursor moves only when it moves forward. A cursor that fails to advance is not
+            // written — applying it would loop forever — but the rows above were, because they
+            // are the reason the page was fetched and there is nothing to gain by dropping them.
+            if (!stalled) {
+                writeSyncState(
+                    SyncState(
+                        vaultId = vaultId,
+                        cursor = page.nextCursor,
+                        epoch = page.epoch,
+                        lastPulledAt = latestStamp(listOf(page))
+                            ?: store.readSyncState(vaultId)?.lastPulledAt,
+                    ),
+                )
+            }
+        }
+
         if (stalled) {
-            // The server handed back a cursor that does not advance. Applying it would loop
-            // forever; refusing it leaves the committed cursor untouched and surfaces the bug.
+            // The server handed back a cursor that does not advance. The page's rows are in the
+            // cache; the committed cursor is untouched, and the run ends here so the bug surfaces
+            // rather than spins.
             log.warn(
                 LogEvent.SYNC_CURSOR_REJECTED,
                 logFields {
@@ -115,37 +159,7 @@ class SyncSession(
                     put(LogKey.ROW_COUNT, page.rowCount)
                 },
             )
-            return PullStep.Done(previous.encode())
-        }
-
-        store.transaction {
-            // Order within the transaction is irrelevant to correctness — it all commits at once
-            // — but referenced rows are written before the items that point at them so that a
-            // reader mid-migration never sees a dangling media reference. The vault row is
-            // written first for the same reason: everything else in the page hangs off it.
-            page.vault?.let { upsertVault(it) }
-
-            page.people.forEach { upsertPerson(it) }
-            page.relationships.forEach { upsertRelationship(it) }
-            page.collections.forEach { upsertCollection(it) }
-            page.media.forEach { upsertMedia(it) }
-            page.surfacingRules.forEach { upsertSurfacingRule(it) }
-
-            // Every item, unconditionally. Hidden and archived rows are live rows and are cached
-            // exactly as they arrive; the read queries decide what the owner sees.
-            page.items.forEach { upsertItem(it) }
-
-            // Real removal only.
-            page.tombstones.forEach { applyTombstone(it) }
-
-            writeSyncState(
-                SyncState(
-                    vaultId = vaultId,
-                    cursor = page.nextCursor,
-                    epoch = page.epoch,
-                    lastPulledAt = latestStamp(page),
-                ),
-            )
+            return PullStep.Done(previous?.encode())
         }
 
         knownEpoch = page.epoch
@@ -178,35 +192,134 @@ class SyncSession(
     }
 
     /**
+     * A page of the new epoch. Held, not written — until the last one, when the whole set replaces
+     * the cache in one transaction: clear, every buffered page, the new cursor. A reader sees the
+     * old vault or the new one and never the gap between.
+     */
+    private fun applyDuringRebuild(
+        rebuild: Rebuild,
+        page: PullPage,
+        next: SyncCursor?,
+        previous: SyncCursor?,
+        stalled: Boolean,
+    ): PullStep {
+        if (stalled) {
+            // A rebuild cannot be completed from a stream that will not advance, and a partial
+            // set must never replace a whole cache. Nothing has been persisted; the persisted
+            // state still names the old epoch, so the next run starts the rebuild over.
+            log.warn(
+                LogEvent.SYNC_CURSOR_REJECTED,
+                logFields {
+                    put(LogKey.VAULT_ID, vaultId)
+                    put(LogKey.PAGE_INDEX, pageIndex)
+                    put(LogKey.ROW_COUNT, page.rowCount)
+                },
+            )
+            this.rebuild = null
+            return PullStep.Done(store.readSyncState(vaultId)?.cursor)
+        }
+
+        rebuild.pages += page
+        lastCursor = next ?: previous
+        pageIndex += 1
+
+        log.info(
+            LogEvent.SYNC_PAGE_APPLIED,
+            logFields {
+                put(LogKey.VAULT_ID, vaultId)
+                put(LogKey.PAGE_INDEX, pageIndex)
+                put(LogKey.ROW_COUNT, page.rowCount)
+                put(LogKey.TOMBSTONE_COUNT, page.tombstones.size)
+                put(LogKey.HAS_MORE, page.hasMore)
+            },
+        )
+
+        if (page.hasMore) return PullStep.Continue(PullRequest(vaultId, page.nextCursor, pageSize))
+
+        store.transaction {
+            clearVault(vaultId)
+            rebuild.pages.forEach { write(it) }
+            writeSyncState(
+                SyncState(
+                    vaultId = vaultId,
+                    cursor = page.nextCursor,
+                    epoch = rebuild.epoch,
+                    // The old watermark belongs to the old epoch and says nothing about this one.
+                    lastPulledAt = latestStamp(rebuild.pages),
+                ),
+            )
+        }
+        this.rebuild = null
+
+        log.info(
+            LogEvent.SYNC_PULL_COMPLETED,
+            logFields {
+                put(LogKey.VAULT_ID, vaultId)
+                put(LogKey.PAGE_INDEX, pageIndex)
+            },
+        )
+        return PullStep.Done(page.nextCursor)
+    }
+
+    /** Every row in the page, unconditionally. */
+    private fun LocalWriter.write(page: PullPage) {
+        // Order within the transaction is irrelevant to correctness — it all commits at once —
+        // but referenced rows are written before the items that point at them so that a reader
+        // mid-migration never sees a dangling media reference. The vault row is written first
+        // for the same reason: everything else in the page hangs off it.
+        page.vault?.let { upsertVault(it) }
+
+        page.people.forEach { upsertPerson(it) }
+        page.relationships.forEach { upsertRelationship(it) }
+        page.collections.forEach { upsertCollection(it) }
+        page.media.forEach { upsertMedia(it) }
+        page.surfacingRules.forEach { upsertSurfacingRule(it) }
+
+        // Every item, unconditionally. Hidden and archived rows are live rows and are cached
+        // exactly as they arrive; the read queries decide what the owner sees.
+        page.items.forEach { upsertItem(it) }
+
+        // Real removal only.
+        page.tombstones.forEach { applyTombstone(it) }
+    }
+
+    /**
      * Two reasons to throw the cache away:
      *
      * - the vault's `sync_epoch` moved, which is the explicit "everyone start over" lever; or
      * - the server has purged tombstones from before our last pull, so we can no longer learn
      *   about rows that were removed while we were away.
+     *
+     * The second is judged against the *persisted* watermark, which a rebuild in progress has
+     * not yet replaced — so it is only consulted when no rebuild is running, or every page of
+     * the rebuild would restart it.
      */
     private fun requiresFullResync(page: PullPage): Boolean {
         val epoch = knownEpoch
         if (epoch != null && epoch != page.epoch) return true
+        if (rebuild != null) return false
 
         val purgedBefore = page.purgedBefore ?: return false
         val lastPulled = store.readSyncState(vaultId)?.lastPulledAt ?: return false
         return lastPulled < purgedBefore
     }
 
-    private fun latestStamp(page: PullPage): Timestamp? {
+    private fun latestStamp(pages: List<PullPage>): Timestamp? {
         var latest: Timestamp? = null
         fun consider(candidate: Timestamp) {
             val current = latest
             if (current == null || candidate > current) latest = candidate
         }
-        page.vault?.let { consider(it.updatedAt) }
-        page.items.forEach { consider(it.updatedAt) }
-        page.tombstones.forEach { consider(it.updatedAt) }
-        page.relationships.forEach { consider(it.updatedAt) }
-        page.collections.forEach { consider(it.updatedAt) }
-        page.media.forEach { consider(it.updatedAt) }
-        page.surfacingRules.forEach { consider(it.updatedAt) }
-        return latest ?: store.readSyncState(vaultId)?.lastPulledAt
+        pages.forEach { page ->
+            page.vault?.let { consider(it.updatedAt) }
+            page.items.forEach { consider(it.updatedAt) }
+            page.tombstones.forEach { consider(it.updatedAt) }
+            page.relationships.forEach { consider(it.updatedAt) }
+            page.collections.forEach { consider(it.updatedAt) }
+            page.media.forEach { consider(it.updatedAt) }
+            page.surfacingRules.forEach { consider(it.updatedAt) }
+        }
+        return latest
     }
 
     companion object {

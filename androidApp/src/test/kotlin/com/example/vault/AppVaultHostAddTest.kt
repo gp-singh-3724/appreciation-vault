@@ -6,6 +6,7 @@ import com.example.vault.android.data.db.TestVault.VAULT
 import com.example.vault.android.data.outbox.OutboxStore
 import com.example.vault.android.data.repo.VaultRepository
 import com.example.vault.android.ui.model.AddKind
+import com.example.vault.android.ui.model.AddOutcome
 import com.example.vault.android.ui.model.NewItem
 import com.example.vault.shared.db.VaultDatabase
 import com.example.vault.shared.model.ItemBody
@@ -179,6 +180,90 @@ class AppVaultHostAddTest {
             assertEquals(AddFailure.NOT_WRITTEN, host.addFailure, "the owner is told it was lost")
             assertTrue(scope.isActive, "and the host can still be used afterwards")
         }
+
+    // ── the composer waits for the commit ───────────────────────────────────────────────────
+    //
+    // `VaultScreens.AddYourOwn` used to drop the draft and pop to the vault on the tap, before the
+    // transaction ran. It now acts only on `AddOutcome.Kept`, and these hold the host's side of
+    // that contract: `Keeping` from the tap, `Kept` only once the row is in, `NotKept` otherwise.
+
+    @Test
+    fun `keep this is Keeping from the tap and Kept only once the row has landed`() = runTest {
+        val io = UnconfinedTestDispatcher(testScheduler)
+        val repo = repository(io)
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val host = host(scope, repo)
+
+        host.add(NewItem(kind = AddKind.NOTE, body = ItemBody("I finished it", ""), photo = null))
+
+        assertEquals(
+            AddOutcome.Keeping(AddKind.NOTE),
+            host.addOutcome,
+            "held from the tap itself, before anything has suspended",
+        )
+        assertEquals(AddOutcome.Keeping(AddKind.NOTE), host.content.add, "and the screens see it")
+
+        advanceUntilIdle()
+
+        assertEquals(AddOutcome.Kept(AddKind.NOTE), host.addOutcome)
+        assertEquals(1, repo.readingOrder.first().size, "and now the row is there")
+
+        host.acknowledgeAdd()
+        assertEquals(null, host.addOutcome)
+    }
+
+    @Test
+    fun `a database that will not take the item reports NotKept for the draft's own kind`() = runTest {
+        val io = UnconfinedTestDispatcher(testScheduler)
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        VaultDatabase.Schema.create(driver)
+        val vault = VaultDatabase(driver)
+        val repo = VaultRepository(
+            db = vault,
+            vaultId = VAULT,
+            outbox = OutboxStore(vault),
+            clock = clock,
+            uuids = SequentialUuids(),
+            io = io,
+        )
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val host = host(scope, repo)
+        driver.close()
+
+        host.add(
+            NewItem(
+                kind = AddKind.SAVED_MESSAGE,
+                body = ItemBody("You always knew when to call", ""),
+                photo = null,
+                attributedTo = "Aunt Rina",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            AddOutcome.NotKept(AddKind.SAVED_MESSAGE, AddFailure.NOT_WRITTEN),
+            host.addOutcome,
+            "the composer holding these words is told, by kind, that they are still its only copy",
+        )
+    }
+
+    @Test
+    fun `with no vault open, keep this is refused rather than swallowed`() = runTest {
+        val host = AppVaultHost(
+            repository = null,
+            photos = null,
+            vaultId = null,
+            ownerPersonId = null,
+            bodyLang = LanguageTag.EN,
+            scope = backgroundScope,
+            clock = clock,
+            uuids = SequentialUuids(),
+        )
+
+        host.add(NewItem(kind = AddKind.NOTE, body = ItemBody("I finished it", ""), photo = null))
+
+        assertEquals(AddOutcome.NotKept(AddKind.NOTE, AddFailure.NOT_WRITTEN), host.addOutcome)
+    }
 
     private class SequentialUuids : UuidGenerator {
         private var n = 0

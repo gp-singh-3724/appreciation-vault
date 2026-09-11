@@ -60,6 +60,13 @@ export interface Collection {
 	readonly revealAt: string;
 	readonly deadlineAt: string | null;
 	readonly createdAt: string;
+	/**
+	 * The recipient's person and vault ids. Not secrets — they are what the
+	 * recipient's reveal / web-vault capability is bound to (`$lib/server/reveal/
+	 * token.ts`), and the database re-checks both on every open.
+	 */
+	readonly recipientPersonId: string;
+	readonly recipientVaultId: string;
 }
 
 export interface ContributedMessage {
@@ -212,6 +219,8 @@ interface CollectionRow {
 	reveal_at: string;
 	deadline_at: string | null;
 	created_at: string;
+	recipient_person_id: string;
+	recipient_vault_id: string;
 	recipient: { display_name: string; timezone: string } | null;
 }
 
@@ -224,6 +233,7 @@ interface CollectionRow {
 const COLLECTION_COLUMNS =
 	'id,occasion,state,surprise,paid,payment_provider,' +
 	'reveal_local_date,reveal_local_time,reveal_timezone,reveal_at,deadline_at,created_at,' +
+	'recipient_person_id,recipient_vault_id,' +
 	'recipient:person!collection_recipient_person_id_fkey(display_name,timezone)';
 
 function toCollection(row: CollectionRow): Collection {
@@ -242,7 +252,9 @@ function toCollection(row: CollectionRow): Collection {
 		revealTimezone: row.reveal_timezone,
 		revealAt: row.reveal_at,
 		deadlineAt: row.deadline_at,
-		createdAt: row.created_at
+		createdAt: row.created_at,
+		recipientPersonId: row.recipient_person_id,
+		recipientVaultId: row.recipient_vault_id
 	};
 }
 

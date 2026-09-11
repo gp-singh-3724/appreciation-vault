@@ -29,19 +29,19 @@
  * *ability* to schedule; choosing the date stays theirs. And it never un-pays
  * anything — there is no such operation anywhere in this layer (`state.ts`).
  *
- * ── INTEGRATION POINT (one line, deliberately not taken here) ─────────────
+ * ── INTEGRATION POINT (deliberately not taken here) ───────────────────────
  *
- * This is not registered in `worker/src/jobs/registry.ts`, because that file is
- * outside this area to edit. To turn it on:
+ * Nothing calls this yet. The worker no longer has a per-job-type handler
+ * registry: the database runs every job type it knows (0004 `app.run_job`) and
+ * the worker only ticks it (`handlers.ts` -> `public.scheduler_tick`). This is
+ * slow, rare work, so the fit is the nightly cron in `handlers.ts`
+ * (`runNightly`), after the tick and before the keepalive. It needs one query
+ * the worker does not have an RPC for yet: unpaid collections that are not
+ * cancelled and whose reveal is still in the future — that query belongs in a
+ * `public.*` wrapper granted to service_role, like 0007's, because schema
+ * `app` is not reachable over PostgREST.
  *
- *   1. add `'payment_reconcile'` to `JOB_TYPES` in `worker/src/jobs/types.ts`
- *      and to `QUEUE_DRIVEN_TYPES` (or run it from the nightly cron in
- *      `index.ts`, which is the better fit — this is slow, rare work);
- *   2. implement `PaymentReconcilePort` on `SupabaseJobsPort`. It needs one
- *      query: unpaid collections that are not cancelled and whose reveal is
- *      still in the future.
- *
- * Both are small. Neither is guessed at here.
+ * Both halves are small. Neither is guessed at here.
  */
 
 import type {

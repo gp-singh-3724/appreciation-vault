@@ -101,6 +101,56 @@ object VaultCopy {
     const val COMPOSE_MILESTONE_WHEN = "When"
     const val COMPOSE_MILESTONE_WHEN_HINT = "A year is enough. A month if you remember it."
 
+    // ── "Keep this" did not, and the words are still here — FEATURES.md §3, TECH.md C3 ─────
+    //
+    // Rendered under the button, with the draft untouched above it. The one thing these may not
+    // do is imply the words went anywhere: they did not, and the sentence says so first.
+
+    const val COMPOSE_NOT_WRITTEN =
+        "That could not be kept just now. Your words are still here — try again in a moment."
+    const val COMPOSE_NOTHING_KEPT_PHOTO_LOST =
+        "The photo could not be kept, and there was nothing else to keep. You can choose it again."
+    const val COMPOSE_NOTHING_KEPT_EMPTY = "There is nothing here to keep yet."
+
+    /** What a screen says about a failed keep. Only failures that left the draft on screen. */
+    fun addFailure(failure: com.example.vault.AddFailure): String? = when (failure) {
+        com.example.vault.AddFailure.NOT_WRITTEN -> COMPOSE_NOT_WRITTEN
+        com.example.vault.AddFailure.NOTHING_KEPT_PHOTO_LOST -> COMPOSE_NOTHING_KEPT_PHOTO_LOST
+        com.example.vault.AddFailure.NOTHING_KEPT_EMPTY -> COMPOSE_NOTHING_KEPT_EMPTY
+        // The words were kept; only the picture did not make it. Not a composer sentence.
+        com.example.vault.AddFailure.PHOTO_NOT_KEPT -> null
+    }
+
+    // ── the vault would not open — TECH.md C1, IDEA.md §6.1 ─────────────────────────────────
+    //
+    // No alarm register. The first sentence after the headline is always that nothing has been
+    // removed, because the fear this screen has to answer is that it has.
+
+    const val UNAVAILABLE_EYEBROW = "Your vault"
+    const val UNAVAILABLE_HEADLINE = "Your vault would not open just now."
+    const val UNAVAILABLE_NOTHING_REMOVED =
+        "Nothing has been removed. Everything kept here is still on this phone."
+    const val UNAVAILABLE_REASON_KEY =
+        "This phone's secure storage did not answer. That usually clears on its own."
+    const val UNAVAILABLE_REASON_STORAGE =
+        "The vault file could not be read this time. It has not been changed. " +
+            "If the phone is nearly full, freeing a little space is usually enough."
+    const val UNAVAILABLE_REASON_NATIVE =
+        "This copy of the app is missing a part it needs. Installing it again from the store " +
+            "does not touch your vault."
+    const val UNAVAILABLE_REASON_UNKNOWN = "Something on this phone got in the way this time."
+    const val UNAVAILABLE_TRY_AGAIN = "Try again"
+    const val UNAVAILABLE_TRY_AGAIN_SUB = "Most of the time, that is all it takes"
+    const val UNAVAILABLE_EXPORT = "Keep a copy"
+    const val UNAVAILABLE_EXPORT_SUB = "Whatever this phone can still read, saved where you choose"
+
+    fun unavailableReason(failure: com.example.vault.VaultOpenFailure): String = when (failure) {
+        com.example.vault.VaultOpenFailure.KEY_UNAVAILABLE -> UNAVAILABLE_REASON_KEY
+        com.example.vault.VaultOpenFailure.STORAGE -> UNAVAILABLE_REASON_STORAGE
+        com.example.vault.VaultOpenFailure.NATIVE_LIBRARY -> UNAVAILABLE_REASON_NATIVE
+        com.example.vault.VaultOpenFailure.UNKNOWN -> UNAVAILABLE_REASON_UNKNOWN
+    }
+
     // ── the reader — design/Reader.dc.html ──────────────────────────────────────────────────
 
     const val READER_BACK = "Back"

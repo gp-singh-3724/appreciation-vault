@@ -130,6 +130,9 @@ class SqlDelightLocalStore(
                 consent_author_revocable = item.consent.authorRevocable,
                 consent_receipt_hash = item.consent.revocationReceiptHash,
                 updated_at = item.updatedAt.epochMillis,
+                // The server's string, untouched: what the next field delta on this row will say
+                // it was made against. See `updated_at_wire` in `Item.sq`.
+                updated_at_wire = item.updatedAtWire,
             )
 
             // The join rows. The API layer resolves the COMPLETE ordered ref set for any item it
@@ -303,8 +306,14 @@ class SqlDelightLocalStore(
          * safe direction for that column to fail in: nothing surfaces unprompted while the owner's
          * actual choice is unknown.
          *
-         * The outbox is deliberately **not** cleared. It holds the owner's own unsent intent, which
-         * no server-side epoch bump invalidates.
+         * Everything cached — and nothing that only this device holds. The outbox is deliberately
+         * **not** cleared: it is the owner's own unsent intent, which no server-side epoch bump
+         * invalidates. Neither is a `media_object` row whose `r2_key` carries the `local:` prefix,
+         * nor its `item_media` link: that is a photo the owner kept here that has not been
+         * uploaded, the server has never heard of it, and the row is the only thing that names
+         * the bytes on disk. `clearMedia` and `clearItemMedia` in `Media.sq` carry that predicate
+         * so a resync rebuilds the cache from the server without taking the one thing the server
+         * does not have.
          */
         override fun clearVault(vaultId: VaultId) {
             val id = vaultId.value

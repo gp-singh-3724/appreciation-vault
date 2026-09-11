@@ -23,6 +23,7 @@ import com.example.vault.shared.sync.DeltaValue
 import com.example.vault.shared.sync.FieldDelta
 import com.example.vault.shared.sync.MutableField
 import com.example.vault.shared.sync.PushOp
+import com.example.vault.shared.sync.ServerStamp
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -150,6 +151,10 @@ class OutboxCodec(
                 field = field,
                 value = value,
                 observedAt = Timestamp(row.observed_at),
+                // Verbatim, as `VaultRepository` copied it off the item row. A stamp this build
+                // cannot parse is not a reason to drop the owner's change — the push falls back
+                // to the clock, which is what it had before stamps were carried at all.
+                observedStamp = row.observed_stamp?.let { runCatching { ServerStamp.parse(it) }.getOrNull() },
             ),
         )
     }

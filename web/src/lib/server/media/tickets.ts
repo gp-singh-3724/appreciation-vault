@@ -6,10 +6,12 @@
  *                     Says: "this collection may PUT this key, of this type,
  *                     up to this many bytes, until this instant."
  *
- *   MEDIA DESCRIPTOR  minted by /api/media/commit, spent by
- *                     /api/contribute/submit and /api/media/grant.
- *                     Says: "an object of this size and type really does exist
- *                     at this key, and the server verified it."
+ *   MEDIA DESCRIPTOR  minted by /api/media/commit and by the form path's
+ *                     /c/<token>/media, spent by /api/contribute/submit, the
+ *                     form action and /api/media/grant.
+ *                     Says: "an object of this size, type AND CONTENT HASH
+ *                     really does exist at this key, and the server verified
+ *                     it." The hash is what `media_commit` records afterwards.
  *
  * ── Why the descriptor has to be signed ───────────────────────────────────
  *
@@ -63,8 +65,17 @@ interface MediaDescriptor {
 	readonly key: string;
 	readonly mime: MediaArgs['mime'];
 	readonly size: number;
+	/**
+	 * sha256 of the object's bytes, lowercase hex, computed by the SERVER from
+	 * the bytes it stored or read back — never from a client claim. It is what
+	 * `media_commit` records as `media_object.content_hash`, and what promotes
+	 * the row from `pending` to `uploaded` (0001: `media_uploaded_has_bytes`).
+	 */
+	readonly sha: string;
 	readonly exp: number;
 }
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 function nowSeconds(): number {
 	return Math.floor(Date.now() / 1000);
@@ -134,8 +145,18 @@ export async function openUploadTicket(
 
 export async function mintDescriptor(
 	config: ServerConfig,
-	options: { collectionId: string; key: string; mime: MediaArgs['mime']; size: number }
+	options: {
+		collectionId: string;
+		key: string;
+		mime: MediaArgs['mime'];
+		size: number;
+		/** Lowercase hex sha256 of the object — see `MediaDescriptor.sha`. */
+		contentHashHex: string;
+	}
 ): Promise<string> {
+	if (!SHA256_HEX.test(options.contentHashHex)) {
+		throw new Error('mintDescriptor: contentHashHex must be 64 lowercase hex characters');
+	}
 	const descriptor: MediaDescriptor = {
 		v: 1,
 		kind: 'media',
@@ -143,20 +164,29 @@ export async function mintDescriptor(
 		key: options.key,
 		mime: options.mime,
 		size: options.size,
+		sha: options.contentHashHex,
 		exp: nowSeconds() + DESCRIPTOR_TTL_SECONDS
 	};
 	return signTicket(config.sessionKey, 'media.sign.v1', descriptor);
 }
 
+export interface OpenedDescriptor {
+	/** Exactly the three fields `submit_contribution` reads out of `p_media`. */
+	readonly args: MediaArgs;
+	/** What `media_commit` records. Server-computed; see `MediaDescriptor.sha`. */
+	readonly contentHashHex: string;
+}
+
 /**
- * Verify a descriptor and return exactly the three fields
- * `submit_contribution` reads out of `p_media`.
+ * Verify a descriptor. Refuses one without a content hash outright: a
+ * descriptor is the server's statement that it verified the object, and a
+ * statement without the hash verified nothing.
  */
-export async function openDescriptor(
+export async function openMediaDescriptor(
 	config: ServerConfig,
 	token: string,
 	collectionId: string
-): Promise<MediaArgs> {
+): Promise<OpenedDescriptor> {
 	const payload = await openTicket(config.sessionKey, 'media.sign.v1', token);
 	if (
 		payload === null ||
@@ -174,10 +204,24 @@ export async function openDescriptor(
 		typeof descriptor.size !== 'number' ||
 		!Number.isInteger(descriptor.size) ||
 		descriptor.size <= 0 ||
-		descriptor.size > MAX_MEDIA_BYTES
+		descriptor.size > MAX_MEDIA_BYTES ||
+		typeof descriptor.sha !== 'string' ||
+		!SHA256_HEX.test(descriptor.sha)
 	) {
 		throw new ApiError('upload_invalid');
 	}
 
-	return { r2_key: descriptor.key, mime: descriptor.mime, byte_size: descriptor.size };
+	return {
+		args: { r2_key: descriptor.key, mime: descriptor.mime, byte_size: descriptor.size },
+		contentHashHex: descriptor.sha
+	};
+}
+
+/** The three `p_media` fields only. For callers that never commit (the read grant). */
+export async function openDescriptor(
+	config: ServerConfig,
+	token: string,
+	collectionId: string
+): Promise<MediaArgs> {
+	return (await openMediaDescriptor(config, token, collectionId)).args;
 }

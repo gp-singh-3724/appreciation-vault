@@ -7,9 +7,10 @@
  * never to change the assertion.
  */
 import { describe, expect, it } from 'vitest';
+import { CRON_QUEUE } from '../src/crons';
+import { handleFetch, handleScheduled } from '../src/handlers';
 import { createLogger, errorFields } from '../src/log';
-import { runClaimedJob } from '../src/jobs/runner';
-import { FakePort, RUN_AT, revealJobRow, testContext } from './fakes';
+import { ADMIN_TOKEN, events, harness, healthRow, testEnv, tickRow } from './fakes';
 
 function capture() {
   const lines: string[] = [];
@@ -89,23 +90,77 @@ describe('errorFields', () => {
 });
 
 describe('end to end', () => {
-  it('a full job run never writes the payload to the log', async () => {
-    const { lines, sink } = capture();
-    const port = new FakePort();
-    const { ctx } = testContext(RUN_AT, port);
-    const log = createLogger({ level: 'debug', sink });
+  // These drive the REAL scheduler path — handleScheduled -> schedulerTick ->
+  // the in-memory SchedulerRpc — not a mocked job runner. The previous version
+  // of this test drove `runClaimedJob` from a port that called RPCs which did
+  // not exist, so it proved the scrub over a code path production never took.
 
-    await runClaimedJob(
-      revealJobRow({
-        // Payloads are IDs only (FEATURES.md §3) — but the logger must not be
-        // the thing that assumes so.
-        payload: { collection_id: '22222222-2222-4222-8222-222222222222', body: SECRET },
+  it('a tick whose per-job result carries content never writes it to the log', async () => {
+    const h = harness();
+    h.rpc.ticks = [
+      tickRow({
+        ok: 2,
+        failed: 1,
+        results: [
+          // `app.run_job` returns `result` as an opaque blob. Payloads are IDs
+          // only (FEATURES.md §3) — but the logger must not be the thing that
+          // assumes so, and a reveal result quoting an item body must not leak.
+          { job_id: 1, handled: true, job_type: 'reveal', result: { revealed: 3, body: SECRET } },
+          { job_id: 2, held: true, reason: SECRET },
+          { job_id: 3, handled: false, job_type: SECRET },
+        ],
       }),
-      { ...ctx, log },
-    );
+    ];
+    await handleScheduled(CRON_QUEUE, testEnv(), h.deps);
 
-    const all = lines.join('\n');
+    const all = h.lines.join('\n');
     expect(all).not.toContain('mattered');
-    expect(all).toContain('job.finished');
+    expect(events(h.lines)).toContain('tick');
+    // The held job was counted and paged, with a count and never the reason.
+    expect(events(h.lines)).toContain('tick.held_for_human');
+  });
+
+  it('a PostgREST failure mid-tick logs the code and nothing that could quote a row', async () => {
+    const h = harness();
+    h.rpc.ticks = [{ code: '23514', message: `check constraint violated: ${SECRET}`, details: SECRET, hint: SECRET }];
+
+    await expect(handleScheduled(CRON_QUEUE, testEnv(), h.deps)).rejects.toMatchObject({ code: '23514' });
+    const all = h.lines.join('\n');
+    expect(all).not.toContain('mattered');
+    expect(all).toContain('"error_code":"23514"');
+  });
+
+  it('a health probe failure is logged code-only and the response body carries no message', async () => {
+    const h = harness();
+    h.rpc.health = { code: 'PGRST202', message: SECRET, details: SECRET, hint: SECRET };
+    const res = await handleFetch(
+      new Request('https://worker.test/health', { headers: { authorization: `Bearer ${ADMIN_TOKEN}` } }),
+      testEnv(),
+      h.deps,
+    );
+    expect(res.status).toBe(503);
+    expect(await res.text()).not.toContain('mattered');
+    expect(h.lines.join('\n')).not.toContain('mattered');
+  });
+
+  it('the admin summary of a tick is scalars only', async () => {
+    const h = harness();
+    h.rpc.health = healthRow();
+    h.rpc.ticks = [tickRow({ ok: 1, results: [{ job_id: 7, handled: true, job_type: 'reveal', result: { body: SECRET } }] })];
+    const res = await handleFetch(
+      new Request('https://worker.test/admin/run', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${ADMIN_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ cron: CRON_QUEUE }),
+      }),
+      testEnv(),
+      h.deps,
+    );
+    const body = await res.text();
+    expect(res.status).toBe(200);
+    expect(body).not.toContain('mattered');
+    for (const value of Object.values(JSON.parse(body) as Record<string, unknown>)) {
+      expect(['string', 'number']).toContain(typeof value);
+    }
   });
 });

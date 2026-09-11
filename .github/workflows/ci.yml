@@ -8,7 +8,8 @@
 #               COMPILE (they are executed by instrumentation.yml, not here).
 #   web         the contributor flow: svelte-check over the whole tree.
 #   worker      the scheduled-jobs worker: tsc + vitest.
-#   database    a real local Supabase stack, migrations applied, SQL suite run.
+#   database    a real local Supabase stack, migrations applied, SQL suite run,
+#               then the worker's RPC contract checked against that stack.
 #   generated   committed generated artefacts must be reproducible from source.
 #
 # and one aggregating `ci` job that is the single status to protect a branch on.
@@ -197,9 +198,12 @@ jobs:
 
       - name: Set up Node
         # supabase/setup-cli installs the CLI through npm and needs node >= 20.
+        # The worker's RPC-contract step below also runs on it.
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
 
       - name: Set up the Supabase CLI
         uses: supabase/setup-cli@46f7f98c7f948ad727d22c1e67fab04c223a0520 # v3.0.0
@@ -267,6 +271,38 @@ jobs:
             exit 1
           fi
           echo "all $ran SQL test file(s) passed"
+
+      # ── the worker's RPC contract, against THIS stack ─────────────────────
+      # The worker's own job runs against in-memory fakes, which is how 231
+      # green tests once shipped a worker that called five RPCs that did not
+      # exist and a schema PostgREST does not expose. This is the only place in
+      # CI where a real PostgREST is up, so this is where the worker's calls
+      # are checked against it. A renamed or missing RPC fails HERE.
+      - name: Install the worker
+        working-directory: worker
+        run: npm ci
+
+      - name: Worker RPC contract against the live stack
+        working-directory: worker
+        # AV_LIVE_URL set => rpc-contract.test.ts must reach the stack and
+        # every test in it runs. Unset, the file skips; that is what the
+        # `worker` job sees, and why this step exists.
+        #
+        # AV_LIVE_DB_URL is for the TECH.md §7.1 scenario in that file: it
+        # schedules a real reveal through the product's RPCs, then moves the
+        # job's not_after with psql (schema `app` is deliberately not exposed
+        # over HTTP) and asserts through the worker's own handlers. psql is
+        # already installed by the SQL-suite step above.
+        run: |
+          set -euo pipefail
+          key="$(supabase status -o env \
+            | sed -n 's/^SERVICE_ROLE_KEY="\{0,1\}\(.*\)/\1/p' | sed 's/"$//' | head -n1)"
+          [ -n "$key" ] || { echo "supabase status reported no SERVICE_ROLE_KEY"; exit 1; }
+          db_url="$(supabase status -o env \
+            | sed -n 's/^DB_URL="\{0,1\}\(.*\)/\1/p' | sed 's/"$//' | head -n1)"
+          [ -n "$db_url" ] || { echo "supabase status reported no DB_URL"; exit 1; }
+          AV_LIVE_URL=http://127.0.0.1:54321 AV_LIVE_SERVICE_KEY="$key" AV_LIVE_DB_URL="$db_url" \
+            npx vitest run src/db/rpc-contract.test.ts
 
       - name: Stop the stack
         if: ${{ always() }}

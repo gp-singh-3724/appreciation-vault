@@ -14,6 +14,7 @@ import com.example.vault.shared.sync.PushOp
 import com.example.vault.shared.sync.PushRejection
 import com.example.vault.shared.sync.PushResult
 import com.example.vault.shared.sync.RejectedOp
+import com.example.vault.shared.sync.ServerStamp
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
@@ -30,8 +31,10 @@ import java.io.IOException
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Sending the outbox.
@@ -49,6 +52,39 @@ import kotlinx.serialization.json.putJsonObject
  * statement would make one `NOT_FOUND` fail the batch, and the outbox would then retry the whole
  * thing forever behind the dead op.
  *
+ * ### Every item-field delta carries `observed_at`
+ *
+ * A field delta is still a write, and two devices can write the same field. Without a clock the
+ * server applies whichever arrives last: a phone that hid an item on Monday and reconnects on
+ * Friday reverts the un-hide — or the *hide* — made on Tuesday from another device. So each delta
+ * states what it was made against, `push_item_fields` refuses it (`AV001`) when the row's
+ * `updated_at` is newer than that, and the refusal comes back as [PushRejection.STALE]: dropped,
+ * not retried, and the next pull brings down the value that won.
+ *
+ * What is sent is a **version of the row**, never a clock reading, whenever one is known:
+ *
+ * - [FieldDelta.observedStamp], the row's `updated_at` as the last pull delivered it to this
+ *   device, copied off the local row in the transaction that queued the delta. It is what
+ *   `0008` defines `p_observed_at` to be. A server write stamped later than it is a decision
+ *   made after the owner's, and wins.
+ * - The `updated_at` the server returned for this device's *previous* accepted push on the same
+ *   item, carried verbatim as a [ServerStamp]. Two changes queued offline drain in one run, and
+ *   the second was made against the row as it stood *before* the first was pushed — so its own
+ *   stamp is older than the one the first push produced. Without this it would be refused as
+ *   stale against this device's own write; with it, it is measured against the version it
+ *   actually follows.
+ *
+ * The later of the two is sent. Only when **neither** exists — a row the server has never
+ * stamped, or an outbox row written before stamps were carried — is [FieldDelta.observedAt],
+ * the device clock, sent instead, because it is all there is. The clock is never mixed in
+ * otherwise: a phone that runs a minute slow would have every hide after a reveal refused (the
+ * reveal restamps every item), and one that runs fast would override a decision made elsewhere
+ * after the owner's. Either way the owner's hide is silently undone, which is the failure of
+ * `TECH.md` §5.2 arriving through the path built to prevent it.
+ *
+ * Nothing is rounded. A stamp is microsecond-precise, and one rounded to the millisecond is stale
+ * against its own write, for ever.
+ *
  * ### Nothing here writes to the local cache
  *
  * The local row already carries the owner's intent — it was written in the same transaction as the
@@ -60,6 +96,13 @@ class SupabasePush(
     private val config: SupabaseConfig,
     private val tokens: AccessTokenProvider,
 ) {
+
+    /**
+     * The `updated_at` the server returned for the last accepted item-field push, per item. A
+     * true version this device has observed — it wrote it — so measuring a later delta against
+     * it can only ever be right; see the class comment.
+     */
+    private val lastWritten = ConcurrentHashMap<String, ServerStamp>()
 
     suspend fun push(batch: PushBatch): PushResult {
         val accepted = ArrayList<ClientEventId>()
@@ -97,7 +140,7 @@ class SupabasePush(
         MutableField.ITEM_CONSENT_PRINTABLE,
         MutableField.ITEM_EVENT_DATE,
         MutableField.ITEM_EVENT_DATE_PRECISION,
-        -> classify(pushItemField(delta))
+        -> pushItemField(delta)
 
         MutableField.RELATIONSHIP_STATE -> classify(pushRelationshipState(delta))
 
@@ -157,7 +200,7 @@ class SupabasePush(
         MutableField.RULE_WEIGHTS -> PushRejection.INVALID
     }
 
-    private suspend fun pushItemField(delta: FieldDelta): HttpResponse {
+    private suspend fun pushItemField(delta: FieldDelta): PushRejection? {
         val itemId = (delta.target as DeltaTarget.OfItem).id
         val fields = buildJsonObject {
             when (delta.field) {
@@ -189,13 +232,35 @@ class SupabasePush(
                 else -> Unit
             }
         }
-        return rpc(
+        // A version if one is known — the later of the pulled stamp and this device's own last
+        // write — and the device clock only when there is none. See the class comment.
+        val basis = listOfNotNull(delta.observedStamp, lastWritten[itemId.value]).maxOrNull()
+            ?: ServerStamp.of(delta.observedAt)
+        val response = rpc(
             "push_item_fields",
             buildJsonObject {
                 put("p_item_id", itemId.value)
                 put("p_fields", fields)
+                // What this delta was made against. The server refuses the push if the row has
+                // moved past it. Verbatim — see the class comment.
+                put(P_OBSERVED_AT, basis.wire)
             },
         )
+        val rejection = classify(response)
+        if (rejection == null) {
+            // `{"item_id", "updated_at"}`: the stamp this write produced, to be carried verbatim
+            // into the next push on this item. A body this build cannot read is not a failure of
+            // the push — the write is committed — it only means the next push measures itself
+            // against the stamp its own row carries, or the owner's clock if there is none.
+            // Durable across a process death only through the pull that follows every drain
+            // (`SyncDriver.runOnce`: outbox first, then pull), which writes this same stamp onto
+            // the local row.
+            runCatching {
+                val body = Wire.json.parseToJsonElement(response.bodyAsText()) as? JsonObject
+                body?.get("updated_at")?.jsonPrimitive?.content?.let { ServerStamp.parse(it) }
+            }.getOrNull()?.let { lastWritten[itemId.value] = it }
+        }
+        return rejection
     }
 
     /**
@@ -384,13 +449,43 @@ class SupabasePush(
             response.status == HttpStatusCode.NotFound -> PushRejection.NOT_FOUND
             // PGRST116: the filter matched no rows. The row is gone; the op never will apply.
             body.contains("PGRST116") -> PushRejection.NOT_FOUND
+            // P0002 (no_data_found) is what `push_item_fields` raises for a row the caller cannot
+            // see. PostgREST renders a `P0…` SQLSTATE as a **500**, which the fallthrough below
+            // would call transient — and a not-found retried forever wedges every later op in
+            // the ordered drain behind it. The code is in the body; read it before the status.
+            body.contains(SQLSTATE_NOT_VISIBLE) -> PushRejection.NOT_FOUND
             response.status == HttpStatusCode.Unauthorized -> PushRejection.RETRY_LATER
+            // A newer write already holds the row. `AV001` is the SQLSTATE `push_item_fields`
+            // raises for it (PostgREST renders it as a 400), 409 is how a conflict arrives from a
+            // table write, and the message names itself either way. Checked before the generic
+            // 4xx buckets so a stale write is never mistaken for a malformed one — the outbox
+            // drops both, but only one of them is a fact worth counting.
+            body.contains(SQLSTATE_STALE) -> PushRejection.STALE
+            response.status == HttpStatusCode.Conflict -> PushRejection.STALE
+            isStale(body) -> PushRejection.STALE
             response.status == HttpStatusCode.Forbidden -> PushRejection.FORBIDDEN
             // 42501 is Postgres' insufficient_privilege, raised by every ownership check in 0003.
             body.contains("42501") -> PushRejection.FORBIDDEN
-            response.status == HttpStatusCode.Conflict -> PushRejection.STALE
             response.status.value in 400..499 -> PushRejection.INVALID
             else -> PushRejection.RETRY_LATER
         }
+    }
+
+    /**
+     * The server's stale rejection, by its text. PostgREST error bodies are
+     * `{"code","message","details","hint"}`; `push_item_fields` raises `stale push: …`, and this
+     * looks for that word in the error body — not in a row, which never passes through here.
+     */
+    private fun isStale(body: String): Boolean = body.contains("stale", ignoreCase = true)
+
+    companion object {
+        /** The `push_item_fields` argument that says what the delta was made against. */
+        const val P_OBSERVED_AT: String = "p_observed_at"
+
+        /** `push_item_fields`: the row's `updated_at` is newer than `p_observed_at`. */
+        const val SQLSTATE_STALE: String = "AV001"
+
+        /** `push_item_fields`: no row the caller may see. Rendered by PostgREST as a 500. */
+        const val SQLSTATE_NOT_VISIBLE: String = "P0002"
     }
 }

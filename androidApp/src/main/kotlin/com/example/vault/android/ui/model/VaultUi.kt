@@ -56,10 +56,18 @@ data class PhotoRef(
     val mediaId: MediaId,
     /** width / height, from `MediaObject.dimensions`. */
     val aspectRatio: Float,
-    /** Null while loading or missing. The card is complete without it. */
+    /**
+     * An already-decoded bitmap, when the host has one in hand. Null is the normal case: the
+     * reader decodes from [localPath] lazily, at the width it will draw at, for the card on
+     * screen and its neighbours only. Holding every photo of a thread here as a full-resolution
+     * ARGB bitmap was two hundred megabytes for twenty items, which is what `lmkd` kills a budget
+     * phone's foreground app for — at exactly the 3am read.
+     */
     val bitmap: ImageBitmap?,
     /** A real description, not "image". Shown to TalkBack; never inferred from content. */
     val description: String,
+    /** The file on disk, when the bytes have arrived. Null renders the warm placeholder. */
+    val localPath: String? = null,
 )
 
 /** When the remembered thing happened, at the precision it is actually known to. */
@@ -224,6 +232,39 @@ data class NewItem(
     val promptId: PromptId get() = kind.promptId
 }
 
+/**
+ * What became of the last "Keep this".
+ *
+ * The composer used to drop its draft and pop to the vault the moment the button was tapped —
+ * before the SQLCipher transaction had run — and the host recorded a failed write in a field no
+ * screen read. For *something someone sent you*, the draft can be the only copy of a dead
+ * person's words. So the outcome is now a value the screens render: the draft is dropped only on
+ * [Kept], and a [NotKept] leaves the words exactly where they were, with a sentence underneath.
+ */
+@Immutable
+sealed interface AddOutcome {
+    val kind: AddKind
+
+    /** The transaction is running. The button is held; the draft stays. */
+    data class Keeping(override val kind: AddKind) : AddOutcome
+
+    /** The row is committed. Only now may the draft go. */
+    data class Kept(override val kind: AddKind, val photoLost: Boolean = false) : AddOutcome
+
+    /** Nothing was written. The draft is still the only copy, and the screen must say why. */
+    data class NotKept(override val kind: AddKind, val failure: com.example.vault.AddFailure) : AddOutcome
+}
+
+/**
+ * A reveal this device has not yet ceremonied: synced items whose `revealed_at` has fired, from
+ * a collection the owner has not been shown. The host assembles it; the shell navigates to it.
+ */
+@Immutable
+data class PendingReveal(
+    val collectionId: String,
+    val payload: com.example.vault.android.ui.reveal.RevealPayload,
+)
+
 /** Everything the screens render. Assembled by the host from the local database. */
 @Immutable
 data class VaultContent(
@@ -253,6 +294,10 @@ data class VaultContent(
     val pickedPhoto: PhotoRef? = null,
     /** Supplied by the host from `CrisisBinding`, already in the reader's language. */
     val crisisText: CrisisText = CrisisText(),
+    /** The last "Keep this", until the screens have acted on it. See [AddOutcome]. */
+    val add: AddOutcome? = null,
+    /** A ceremony waiting to happen. Null when every reveal on this device has been seen. */
+    val reveal: PendingReveal? = null,
 ) {
     /**
      * There is something to read. Derived from [load], never stored.
@@ -301,6 +346,12 @@ class VaultActions(
     val onCrisisResource: (CrisisResource) -> Unit = {},
     /** IDs only, never content (`FEATURES.md` §3). */
     val onSurfacingOutcome: (ItemId, SurfacingOutcome) -> Unit = { _, _ -> },
+    /** The screens have acted on [VaultContent.add] — dropped the draft, or shown the failure. */
+    val onAcknowledgeAdd: () -> Unit = {},
+    /** The reader broke the seal. Recorded at once, so the ceremony happens once. */
+    val onRevealOpened: (collectionId: String) -> Unit = {},
+    /** The reader left the ceremony, settled or not. The invitation is spent. */
+    val onRevealDone: (collectionId: String) -> Unit = {},
 )
 
 

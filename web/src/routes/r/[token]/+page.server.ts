@@ -1,7 +1,8 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { log } from '$lib/log';
-import { resolveReveal } from './reveal-source.server';
+import { RATE_LIMITS, rateLimiterFor } from '$lib/server/ratelimit';
+import { resolveRevealForRequest } from './reveal-source.server';
 
 /**
  * The reveal. DESIGN.md §7 and design/Main.dc.html.
@@ -30,16 +31,12 @@ export const prerender = false;
  */
 export const ssr = true;
 
-export const load: PageServerLoad = async ({ params, setHeaders }) => {
+export const load: PageServerLoad = async ({ params, setHeaders, platform, getClientAddress }) => {
 	/*
 	 * TECH.md §6 — the link is an opaque secret in the URL path. It must not be
 	 * stored by a shared cache, handed to a search engine, or leak sideways
-	 * through a Referer header.
-	 *
-	 * `src/hooks.server.ts` applies these to /c and /v only; /r did not exist
-	 * when it was written, so they are set here too. They are cheap and
-	 * idempotent, and this page must not depend on someone remembering to add
-	 * a third prefix to that list.
+	 * through a Referer header. `src/hooks.server.ts` sets these for /r as well;
+	 * they are cheap and idempotent, and this page must not depend on it.
 	 */
 	setHeaders({
 		'cache-control': 'no-store, private',
@@ -47,7 +44,21 @@ export const load: PageServerLoad = async ({ params, setHeaders }) => {
 		'x-robots-tag': 'noindex, nofollow, noarchive'
 	});
 
-	const payload = await resolveReveal(params.token);
+	/*
+	 * Rate limited BEFORE the token is opened: guessing tokens against this
+	 * endpoint must cost the guesser, not the database. Keyed by address, since
+	 * there is no session here and the token itself must never be a key.
+	 */
+	const verdict = await rateLimiterFor(platform).consume(
+		`reveal:${getClientAddress()}`,
+		RATE_LIMITS.reveal
+	);
+	if (!verdict.allowed) {
+		setHeaders({ 'retry-after': String(verdict.retryAfter) });
+		error(429, 'not_right_now');
+	}
+
+	const payload = await resolveRevealForRequest(params.token, platform);
 
 	/*
 	 * Structured fields only — presence and length, never the token, never a
@@ -55,14 +66,8 @@ export const load: PageServerLoad = async ({ params, setHeaders }) => {
 	 */
 	log('info', 'reveal_link_opened', {
 		token_length: params.token.length,
-		resolved: payload !== null
+		messages_present: payload.messages.length > 0
 	});
-
-	if (payload === null) {
-		// Identical for expired, revoked, mistyped and never-existed. The page is
-		// not an oracle for guessing tokens.
-		error(404, 'link_not_valid');
-	}
 
 	return { payload };
 };

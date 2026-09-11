@@ -153,6 +153,9 @@ internal object Wire {
             ),
             media = emptyList(),
             updatedAt = row.requireStamp("updated_at"),
+            // The same column, untouched. `requireStamp` above has already proved it parses;
+            // this is the string the server will be asked to compare against itself.
+            updatedAtWire = row.requireStr("updated_at"),
         )
     }
 

@@ -237,7 +237,7 @@ class MediaIngestTest {
         // string rather than as null — the same shape `MediaPrefetcher` reads it in.
         val cover = db.itemQueries
             .selectReadableItem(itemId.value, Long.MAX_VALUE) { _, _, _, _, _, _, _, _, _, _, _,
-                _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, coverMediaId, _, _ ->
+                _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, coverMediaId, _, _, _ ->
                 coverMediaId.orEmpty()
             }
             .executeAsOneOrNull()

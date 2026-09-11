@@ -75,7 +75,19 @@ CREATE TABLE item (
     last_surfaced_at               INTEGER,
 
     -- The commit-ordered stamp from vault.change_clock (TECH.md §5.1), not now().
-    updated_at                     INTEGER NOT NULL
+    updated_at                     INTEGER NOT NULL,
+
+    -- The SAME stamp, as the server wrote it — character for character. NULL for a row the
+    -- server has never stamped (an item the owner kept on this device that no pull has yet
+    -- returned). updated_at above is milliseconds; a cursor stamp is microseconds, and
+    -- `push_item_fields(p_observed_at)` compares the two at full precision. A delta measured
+    -- against the rounded value is STALE against the very row it was made from, so the owner's
+    -- hide is dropped and the item comes back (TECH.md §5.2). This column is what a field delta
+    -- says it was made against. Read by selectObservedStamp, written only by a pull.
+    --
+    -- LAST, and it must stay last: migrations/1.sqm adds it with ALTER TABLE, which appends,
+    -- and every `SELECT *` mapper is positional.
+    updated_at_wire                TEXT
 );
 
 -- The reader's index: newest approved, revealed, normal item first.
@@ -108,8 +120,8 @@ INSERT INTO item (
     prompt_id, prompt_version, created_at, event_date, event_date_precision,
     visibility, moderation_state, revealed_at,
     consent_surfaceable_unprompted, consent_printable, consent_author_revocable,
-    consent_receipt_hash, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    consent_receipt_hash, updated_at, updated_at_wire
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
     type                           = excluded.type,
     author_person_id               = excluded.author_person_id,
@@ -131,7 +143,8 @@ ON CONFLICT(id) DO UPDATE SET
     consent_printable              = excluded.consent_printable,
     consent_author_revocable       = excluded.consent_author_revocable,
     consent_receipt_hash           = excluded.consent_receipt_hash,
-    updated_at                     = excluded.updated_at;
+    updated_at                     = excluded.updated_at,
+    updated_at_wire                = excluded.updated_at_wire;
 
 -- The owner's local intent, applied immediately so the UI does not wait for the round trip. The
 -- matching push is a FIELD DELTA on ITEM_VISIBILITY, never a whole row — a whole-row push from a
@@ -224,6 +237,15 @@ ORDER BY created_at DESC, id DESC;
 -- Unfiltered on purpose: an archived or hidden item is still the same person's words.
 selectLocalAuthorPersonId:
 SELECT author_person_id FROM item WHERE id = ? AND author_person_id IS NOT NULL;
+
+-- What a field delta on this row was made against: the server's `updated_at` verbatim, as the
+-- last pull delivered it. Read by VaultRepository inside the transaction that queues the delta,
+-- so the outbox row carries the stamp the owner's decision was actually measured from.
+-- Unfiltered on purpose, like selectLocalAuthorPersonId: hiding a hidden item is still a write.
+-- No row, or a row the server has never stamped, returns nothing — and the push then falls back
+-- to the device clock, which is the only thing it has.
+selectObservedStamp:
+SELECT updated_at_wire FROM item WHERE id = ? AND updated_at_wire IS NOT NULL;
 
 -- The archive drawer. Still readable, on purpose: archived is out of rotation, not destroyed.
 selectArchived:

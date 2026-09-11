@@ -1,142 +1,169 @@
-import type {
-  ClaimedJob,
-  DeadlineCloseResult,
-  HeartbeatResult,
-  JobState,
-  KeepaliveResult,
-  NudgeResult,
-  RevealResult,
-  TzRecomputeResult,
-  WorkerHealth,
-} from '../src/db/contract';
-import type { ClaimRequest, CompleteRequest, FailRequest, JobsPort } from '../src/db/port';
-import { fakeClock, type FakeClock } from '../src/clock';
-import { nullLogger } from '../src/log';
-import type { JobContext } from '../src/jobs/types';
-
-export interface FakePortOptions {
-  reveal?: Partial<RevealResult> | (() => Promise<RevealResult>);
-  claimBatches?: ClaimedJob[][];
-}
-
 /**
- * An in-memory `JobsPort`. Records what the worker asked the database to do, so
- * a test can assert the thing that actually matters — that a reveal was, or was
- * NOT, attempted — with no Docker, no Supabase, and no network.
+ * In-memory stand-ins for the worker's two external dependencies: the
+ * scheduler RPC surface and the network. No Docker, no Supabase, no network.
+ *
+ * WHAT THE FAKE RPC DOES ON PURPOSE
+ * ---------------------------------
+ * It answers exactly the two functions migration 0007 exposes —
+ * `scheduler_tick` and `scheduler_health` — and answers EVERYTHING ELSE with
+ * the PostgREST error a missing function actually produces (PGRST202, "Could
+ * not find the function ... in the schema cache"). That is the regression
+ * guard for the bug this suite replaced: the previous port called five RPCs
+ * that did not exist and its fake happily implemented all of them, so 231
+ * tests stayed green while the deployed worker could not fire a reveal.
+ *
+ * The response shapes here are the shapes `app.tick` and `scheduler_health`
+ * build in SQL (0004, 0007). `rpc-contract.test.ts` checks them against the
+ * real stack in CI's database job; this file must be kept in step with it.
  */
-export class FakePort implements JobsPort {
-  readonly revealCalls: Array<{ collectionId: string; now: Date }> = [];
-  readonly closeCalls: Array<{ collectionId: string; now: Date }> = [];
-  readonly completed: CompleteRequest[] = [];
-  readonly failed: FailRequest[] = [];
-  readonly claims: ClaimRequest[] = [];
+import { fakeClock, type FakeClock } from '../src/clock';
+import type { Deps, DepsFactory } from '../src/handlers';
+import type { SchedulerRpc } from '../src/db/scheduler-tick';
+import type { Env } from '../src/env';
 
-  revealResult: RevealResult = {
-    already_revealed: false,
-    revealed_item_count: 3,
-    held_item_count: 0,
-    rejected_item_count: 0,
-  };
-  revealError: Error | null = null;
-  health: WorkerHealth = {
+export type RpcCall = { fn: string; args: Record<string, unknown> };
+
+/** The wire shape of one `results[]` entry, as `app.run_job` builds it. */
+export interface TickResultRow {
+  job_id: number;
+  job_type?: string;
+  handled?: boolean;
+  held?: boolean;
+  reason?: string;
+  result?: unknown;
+}
+
+/** The wire shape of `scheduler_tick()`. */
+export function tickRow(overrides: Partial<Record<string, unknown>> = {}): Record<string, unknown> {
+  return { worker: 'test', ok: 0, failed: 0, results: [], ...overrides };
+}
+
+/** The wire shape of `scheduler_health()`. */
+export function healthRow(overrides: Partial<Record<string, unknown>> = {}): Record<string, unknown> {
+  return {
     last_heartbeat_at: null,
-    heartbeat_age_seconds: 0,
-    pending_count: 0,
-    running_count: 0,
-    overdue_count: 0,
-    needs_attention_count: 0,
-  };
-
-  private batches: ClaimedJob[][];
-
-  constructor(options: FakePortOptions = {}) {
-    this.batches = options.claimBatches ? [...options.claimBatches] : [];
-    if (options.reveal && typeof options.reveal === 'object') {
-      this.revealResult = { ...this.revealResult, ...options.reveal };
-    }
-  }
-
-  async claimJobs(request: ClaimRequest): Promise<ClaimedJob[]> {
-    this.claims.push(request);
-    return this.batches.shift() ?? [];
-  }
-
-  async completeJob(request: CompleteRequest): Promise<void> {
-    this.completed.push(request);
-  }
-
-  async failJob(request: FailRequest): Promise<JobState> {
-    this.failed.push(request);
-    return 'pending';
-  }
-
-  async revealCollection(collectionId: string, now: Date): Promise<RevealResult> {
-    this.revealCalls.push({ collectionId, now });
-    if (this.revealError) throw this.revealError;
-    return this.revealResult;
-  }
-
-  async sendCollectionNudge(): Promise<NudgeResult> {
-    return { notified_count: 0, skipped: false };
-  }
-
-  async closeCollectionContributions(collectionId: string, now: Date): Promise<DeadlineCloseResult> {
-    this.closeCalls.push({ collectionId, now });
-    return { changed: true, submitted_item_count: 0, pending_moderation_count: 0 };
-  }
-
-  async recomputeRevealInstants(): Promise<TzRecomputeResult> {
-    return { examined_count: 0, changed_count: 0, now_overdue_count: 0 };
-  }
-
-  async recordHeartbeat(): Promise<HeartbeatResult> {
-    return { beat_at: new Date(0).toISOString(), seconds_since_previous: null };
-  }
-
-  async keepalivePing(): Promise<KeepaliveResult> {
-    return { pinged_at: new Date(0).toISOString() };
-  }
-
-  async workerHealth(): Promise<WorkerHealth> {
-    return this.health;
-  }
-}
-
-export function testContext(
-  now: string,
-  port: FakePort = new FakePort(),
-): { ctx: JobContext; clock: FakeClock; port: FakePort } {
-  const clock = fakeClock(now);
-  return {
-    port,
-    clock,
-    ctx: { db: port, clock, log: nullLogger, workerId: 'test' },
-  };
-}
-
-export function revealJobRow(overrides: Partial<ClaimedJob> = {}): ClaimedJob {
-  return {
-    job_id: '11111111-1111-4111-8111-111111111111',
-    job_type: 'reveal',
-    dedupe_key: 'reveal:22222222-2222-4222-8222-222222222222',
-    run_at: RUN_AT,
-    not_after: NOT_AFTER,
-    attempts: 0,
-    payload: { collection_id: COLLECTION_ID },
+    due_now: 0,
+    overdue: 0,
+    held_for_human: 0,
+    claimed: 0,
+    failed: 0,
     ...overrides,
   };
 }
 
-// A birthday reveal for a recipient in Asia/Kolkata (UTC+05:30) on 2026-11-14.
-export const COLLECTION_ID = '22222222-2222-4222-8222-222222222222';
-/** 09:00 local. */
-export const RUN_AT = '2026-11-14T03:30:00.000Z';
-/**
- * End of the recipient's local day — TECH.md §7.1 rule 3.
- * 2026-11-14T23:59:59.999+05:30.
- */
-export const NOT_AFTER = '2026-11-14T18:29:59.999Z';
-/** 23:50 local: late, but still the birthday. */
-export const LATE_BUT_SAME_DAY = '2026-11-14T18:20:00.000Z';
-/** 00:10 the next local day: the wrong day. */
-export const WRONG_DAY = '2026-11-14T18:40:00.000Z';
+/** What PostgREST returns when the function is not in the exposed schema. */
+export function noSuchFunction(fn: string): Record<string, unknown> {
+  return {
+    code: 'PGRST202',
+    message: `Could not find the function public.${fn} in the schema cache`,
+    details: `Searched for the function public.${fn}, but no matches were found in the schema cache.`,
+    hint: null,
+  };
+}
+
+export class FakeSchedulerRpc implements SchedulerRpc {
+  readonly calls: RpcCall[] = [];
+
+  /**
+   * Responses for successive `scheduler_tick` calls. The last one repeats, so a
+   * single entry is "always this". An `Error` entry is thrown as a transport
+   * failure; a plain object with a `code` is returned as a PostgREST error.
+   */
+  ticks: Array<Record<string, unknown> | Error> = [tickRow()];
+  health: Record<string, unknown> | Error = healthRow();
+
+  async rpc(fn: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> {
+    this.calls.push({ fn, args });
+    switch (fn) {
+      case 'scheduler_tick': {
+        const next = this.ticks.length > 1 ? this.ticks.shift() : this.ticks[0];
+        return answer(next ?? tickRow());
+      }
+      case 'scheduler_health':
+        return answer(this.health);
+      default:
+        return { data: null, error: noSuchFunction(fn) };
+    }
+  }
+
+  callsTo(fn: string): RpcCall[] {
+    return this.calls.filter((c) => c.fn === fn);
+  }
+}
+
+function answer(value: Record<string, unknown> | Error): { data: unknown; error: unknown } {
+  if (value instanceof Error) throw value;
+  if ('code' in value && 'message' in value) return { data: null, error: value };
+  return { data: value, error: null };
+}
+
+// ── environment ───────────────────────────────────────────────────────────────
+
+export const ADMIN_TOKEN = 'admin-token-for-tests';
+
+export function testEnv(overrides: Partial<Env> = {}): Env {
+  return {
+    SUPABASE_URL: 'http://supabase.test',
+    SUPABASE_SERVICE_ROLE_KEY: 'service-role-key-for-tests',
+    ADMIN_TOKEN,
+    WORKER_ID: 'test',
+    JOB_BATCH_SIZE: '2',
+    JOB_MAX_BATCHES: '3',
+    HEARTBEAT_STALE_SECONDS: '900',
+    LOG_LEVEL: 'debug',
+    ...overrides,
+  };
+}
+
+export interface Harness {
+  rpc: FakeSchedulerRpc;
+  clock: FakeClock;
+  lines: string[];
+  fetches: string[];
+  /** What the fake network answers the keepalive with. `null` = throw. */
+  authStatus: number | null;
+  deps: DepsFactory;
+}
+
+/** A fixed instant, so heartbeat ages are arithmetic rather than luck. */
+export const NOW = '2026-11-14T03:30:00.000Z';
+
+export function harness(now: string = NOW): Harness {
+  const rpc = new FakeSchedulerRpc();
+  const clock = fakeClock(now);
+  const lines: string[] = [];
+  const fetches: string[] = [];
+  const h: Harness = {
+    rpc,
+    clock,
+    lines,
+    fetches,
+    authStatus: 200,
+    deps: (): Deps => ({
+      rpc,
+      clock,
+      sink: (line) => lines.push(line),
+      fetch: async (input) => {
+        fetches.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+        if (h.authStatus === null) throw new TypeError('fetch failed');
+        return new Response('{}', { status: h.authStatus });
+      },
+    }),
+  };
+  return h;
+}
+
+/** ISO instant `seconds` before `now`. */
+export function secondsAgo(now: string, seconds: number): string {
+  return new Date(new Date(now).getTime() - seconds * 1000).toISOString();
+}
+
+export function events(lines: string[]): string[] {
+  return lines.map((l) => (JSON.parse(l) as { event: string }).event);
+}
+
+export function record(lines: string[], event: string): Record<string, unknown> | undefined {
+  return lines
+    .map((l) => JSON.parse(l) as Record<string, unknown>)
+    .find((r) => r['event'] === event);
+}

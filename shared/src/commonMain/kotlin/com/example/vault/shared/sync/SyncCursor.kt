@@ -1,6 +1,5 @@
 package com.example.vault.shared.sync
 
-import com.example.vault.shared.model.Timestamp
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -33,10 +32,17 @@ import kotlinx.serialization.json.Json
  *
  * Written as `updated_at > $2 and id > $3` instead, the query drops every row that shares the
  * cursor's timestamp but sorts before its id.
+ *
+ * **`updated_at` is a [ServerStamp], not a [com.example.vault.shared.model.Timestamp].** The
+ * server's stamp is microseconds; `Timestamp` is milliseconds. A cursor that passed through the
+ * millisecond type would be sent back rounded *down*, the server would re-deliver every row in
+ * that millisecond, and the client would see its own cursor come back unchanged and stop — with
+ * the tail of a reveal never applied. The stamp travels verbatim instead, so what the server
+ * compares against is exactly what it issued.
  */
 data class SyncCursor(
     val epoch: Long,
-    val updatedAt: Timestamp,
+    val updatedAt: ServerStamp,
     val id: String,
 ) : Comparable<SyncCursor> {
 
@@ -44,7 +50,7 @@ data class SyncCursor(
      * The row-constructor comparison, client-side. True when `(updatedAt, id)` sorts strictly
      * after this cursor — which is exactly the set of rows a resumed pull should return.
      */
-    fun isAfter(updatedAt: Timestamp, id: String): Boolean = when {
+    fun isAfter(updatedAt: ServerStamp, id: String): Boolean = when {
         updatedAt > this.updatedAt -> true
         updatedAt < this.updatedAt -> false
         else -> id > this.id
@@ -68,6 +74,11 @@ data class SyncCursor(
  */
 object SyncCursorCodec {
 
+    /**
+     * `u` is the server's `updated_at` string exactly as it arrived. Cursors written by earlier
+     * builds carried a millisecond rendering (`…123Z`); those still decode, and a resumed pull
+     * from one is at worst a few re-delivered rows, which the upserts absorb.
+     */
     @Serializable
     private data class Wire(
         @SerialName("e") val epoch: Long,
@@ -82,7 +93,7 @@ object SyncCursorCodec {
     fun encode(cursor: SyncCursor): String {
         val body = json.encodeToString(
             Wire.serializer(),
-            Wire(cursor.epoch, cursor.updatedAt.toIso8601(), cursor.id),
+            Wire(cursor.epoch, cursor.updatedAt.wire, cursor.id),
         )
         return base64UrlEncode(body.encodeToByteArray())
     }
@@ -96,7 +107,7 @@ object SyncCursorCodec {
         return try {
             val bytes = base64UrlDecode(encoded) ?: return null
             val wire = json.decodeFromString(Wire.serializer(), bytes.decodeToString())
-            SyncCursor(wire.epoch, Timestamp.parse(wire.updatedAt), wire.id)
+            SyncCursor(wire.epoch, ServerStamp.parse(wire.updatedAt), wire.id)
         } catch (_: Exception) {
             null
         }

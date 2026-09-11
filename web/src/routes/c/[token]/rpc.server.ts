@@ -109,6 +109,12 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 /* ── collection_preview ─────────────────────────────────────────────────── */
 
 export interface CollectionPreview {
+	/**
+	 * `collection.id`. Not a secret: it is what media descriptors are bound to
+	 * (`$lib/server/media/tickets.ts`), so a photo uploaded under one link cannot
+	 * be attached to a message written under another.
+	 */
+	collectionId: string;
 	recipientName: string;
 	recipientLocale: string;
 	occasion: string;
@@ -127,6 +133,7 @@ export interface CollectionPreview {
 }
 
 interface PreviewRow {
+	collection_id?: unknown;
 	recipient_name?: unknown;
 	recipient_locale?: unknown;
 	occasion?: unknown;
@@ -141,6 +148,7 @@ export async function collectionPreview(secret: string): Promise<CollectionPrevi
 	const prompts = Array.isArray(row.prompts) ? row.prompts : [];
 
 	return {
+		collectionId: typeof row.collection_id === 'string' ? row.collection_id : '',
 		recipientName: typeof row.recipient_name === 'string' ? row.recipient_name : '',
 		recipientLocale: typeof row.recipient_locale === 'string' ? row.recipient_locale : 'en',
 		occasion: typeof row.occasion === 'string' ? row.occasion : 'birthday',
@@ -228,6 +236,7 @@ function devPreview(): CollectionPreview {
 	if (!dev) throw new RpcFailed(503);
 	log('warn', 'rpc_unconfigured_dev_stub', { fn: 'collection_preview' });
 	return {
+		collectionId: '00000000-0000-4000-8000-000000000000',
 		recipientName: 'Ananya',
 		recipientLocale: 'en',
 		occasion: 'birthday',

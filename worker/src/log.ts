@@ -104,8 +104,9 @@ export const nullLogger: Logger = {
 /**
  * The only sanctioned way to put an error into a log record.
  *
- * `safe_message` is populated exclusively for errors that cannot have touched
- * user content: `ConfigError`, `JobPayloadError`, network/runtime failures.
+ * `error_message` is populated exclusively for errors that cannot have touched
+ * user content: `ConfigError`, `RpcShapeError`, `HeartbeatStaleError`,
+ * network/runtime failures.
  * Anything originating in PostgREST contributes `error_code` alone.
  */
 export function errorFields(error: unknown): LogFields {
@@ -134,8 +135,8 @@ export function errorFields(error: unknown): LogFields {
 /** Errors this codebase raises itself, whose messages are literals we wrote. */
 const CONTENT_SAFE_ERRORS = new Set([
   'ConfigError',
-  'JobPayloadError',
   'RpcShapeError',
+  'HeartbeatStaleError',
   'RangeError',
   'TypeError',
   'SyntaxError',

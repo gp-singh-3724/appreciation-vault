@@ -1,9 +1,9 @@
 package com.example.vault.android.data.remote
 
 import com.example.vault.android.data.remote.Wire.long
-import com.example.vault.android.data.remote.Wire.requireStamp
 import com.example.vault.android.data.remote.Wire.requireStr
 import com.example.vault.android.data.remote.Wire.stamp
+import com.example.vault.android.data.remote.Wire.str
 import com.example.vault.shared.model.ItemId
 import com.example.vault.shared.model.MediaRef
 import com.example.vault.shared.model.SurfacingRuleId
@@ -14,6 +14,7 @@ import com.example.vault.shared.sync.PullPage
 import com.example.vault.shared.sync.PullRequest
 import com.example.vault.shared.sync.PushBatch
 import com.example.vault.shared.sync.PushResult
+import com.example.vault.shared.sync.ServerStamp
 import com.example.vault.shared.sync.SyncApi
 import com.example.vault.shared.sync.SyncCursor
 import com.example.vault.shared.sync.SyncCursorCodec
@@ -56,6 +57,25 @@ import java.util.concurrent.atomic.AtomicBoolean
  * watermark, the results are merged in stamp order, the first `limit` are taken, and the cursor
  * advances to the last row actually taken. Every row below that point was returned by its own
  * stream, so the merge cannot open a gap.
+ *
+ * ### The stamp is the server's, character for character
+ *
+ * `change_clock` is microsecond-precision and a reveal restamps every approved item one
+ * microsecond apart, so two hundred rows routinely share a millisecond. The cursor therefore
+ * carries the server's `updated_at` string verbatim ([ServerStamp]) and the merge orders on it at
+ * full precision. A cursor that had passed through the millisecond `Timestamp` went back as
+ * `.123000`, the server re-delivered every row in that millisecond, and the session — seeing its
+ * own cursor come back — stopped, with the tail of the reveal never written.
+ *
+ * ### The fence
+ *
+ * Eight streams are eight RPCs at eight snapshots. A row that commits to an earlier-listed entity
+ * *after* that entity's RPC but *before* a later one's carries a stamp below the later entity's
+ * rows, so a cursor advanced to those rows would step over it — forever, silently. `sync_state`
+ * is read first and its `change_clock` is the fence: no row above it is taken and no cursor is
+ * issued above it. Every row at or below the fence had committed before the fence was read (the
+ * stamp is allocated under the vault row lock, which is held until commit), so every stream's
+ * snapshot contains it. Rows above the fence come back on the next page.
  */
 class SupabaseSyncApi(
     private val http: HttpClient,
@@ -89,9 +109,13 @@ class SupabaseSyncApi(
         val vaultId = request.vaultId
         val firstPageOfRun = firstPagePending.getAndSet(false)
 
+        // The fence is read BEFORE any entity stream. See the class comment.
         val state = rpcObject("sync_state", buildJsonObject { put("p_vault_id", vaultId.value) })
         val epoch = state?.long("sync_epoch") ?: 1L
         val purgedBefore = state?.stamp("purged_before")
+        // `change_clock` is a NOT NULL column and `sync_state` always projects it; a state row
+        // without it is a fixture, not a server, and gets no fence rather than no sync.
+        val fence = state?.str("change_clock")?.let { ServerStamp.parse(it) }
 
         val after = SyncCursorCodec.decode(request.cursor)
 
@@ -104,20 +128,32 @@ class SupabaseSyncApi(
             rows.forEach { row ->
                 staged += StagedRow(
                     entity = entity,
-                    updatedAt = row.requireStamp("updated_at"),
+                    updatedAt = ServerStamp.parse(row.requireStr("updated_at")),
                     id = row.requireStr("id"),
                     row = row,
                 )
             }
         }
 
-        staged.sortWith(compareBy({ it.updatedAt.epochMillis }, { it.id }))
-        val taken = staged.take(request.limit)
+        // Server order: the full-precision stamp, then the id. `ServerStamp` compares on a
+        // fixed-width canonical key, so this is the order `order by updated_at, id` produced.
+        staged.sortWith(compareBy({ it.updatedAt }, { it.id }))
+        val belowFence = if (fence == null) staged else staged.filter { it.updatedAt <= fence }
+        val taken = belowFence.take(request.limit)
         val hasMore = anyStreamFull || staged.size > taken.size
 
-        val nextCursor = taken.lastOrNull()
-            ?.let { SyncCursor(epoch, it.updatedAt, it.id).encode() }
-            ?: request.cursor
+        val nextCursor = when {
+            // The last row applied, at the server's precision. Never above the fence: every
+            // row in `taken` is at or below it.
+            taken.isNotEmpty() -> taken.last().let { SyncCursor(epoch, it.updatedAt, it.id).encode() }
+            // Everything the streams returned committed after the fence was read. Nothing is
+            // applied, but the cursor still moves up to the fence — to the position after every
+            // possible id at that stamp — so the run does not read as stalled; the rows above it
+            // are re-fetched on the next page against a newer fence.
+            staged.isNotEmpty() && fence != null ->
+                SyncCursor(epoch, fence, ID_AFTER_EVERY_UUID).encode()
+            else -> request.cursor
+        }
 
         return assemble(
             vaultId = vaultId,
@@ -136,7 +172,8 @@ class SupabaseSyncApi(
 
     private data class StagedRow(
         val entity: String,
-        val updatedAt: Timestamp,
+        /** The server's `updated_at`, verbatim. Never a `Timestamp`: that would round it. */
+        val updatedAt: ServerStamp,
         val id: String,
         val row: JsonObject,
     )
@@ -154,19 +191,10 @@ class SupabaseSyncApi(
             // Sending a sentinel we invented instead would be a second definition of "the
             // beginning", and the two would eventually disagree.
             if (after != null) {
-                // PRECISION, and which way it is allowed to be wrong.
-                //
-                // Postgres `change_clock` is microsecond-precision; `Timestamp` is milliseconds,
-                // so the stamp sent back is the true stamp TRUNCATED DOWN. That is the safe
-                // direction and the only safe direction: the server predicate is
-                // `(updated_at, id) > ($2, $3)`, so a cursor that is slightly EARLY re-delivers a
-                // few rows this device already has — which the upserts absorb for free — while a
-                // cursor that were rounded UP would step over rows in the truncated microsecond and
-                // lose them permanently, which is the failure in TECH.md §5.1.
-                //
-                // The visible cost is at most one repeated page per run, and `SyncSession` already
-                // recognises a cursor that fails to advance and stops rather than looping.
-                put("p_after_updated_at", after.updatedAt.toIso8601())
+                // The server's own string goes back to the server. It compares its value against
+                // itself and no rounding can happen on either side — a cursor truncated to the
+                // millisecond re-delivered every row in that millisecond and read as a stall.
+                put("p_after_updated_at", after.updatedAt.wire)
                 put("p_after_id", after.id)
             }
             put("p_limit", limit)
@@ -324,10 +352,18 @@ class SupabaseSyncApi(
             query = "select=*&id=in.(${ids.joinToString(",") { it.value }})",
         )
 
+    /**
+     * An explicit projection, never `select=*`.
+     *
+     * The `authenticated` SELECT grant on `item` is a column list that omits `receipt_token_hash`
+     * (`0002_rls.sql`), and PostgREST expands `*` to every column — so `*` is a `403 42501`, which
+     * `SyncDriver` classifies as permanent, and inbound sync halts silently on the first page that
+     * needs a join-only item. The list is `sync_pull`'s own item projection.
+     */
     private suspend fun fetchItems(ids: Set<ItemId>): List<com.example.vault.shared.model.Item> =
         restSelect(
             table = "item",
-            query = "select=*&id=in.(${ids.joinToString(",") { it.value }})",
+            query = "select=${ITEM_COLUMNS.joinToString(",")}&id=in.(${ids.joinToString(",") { it.value }})",
         ).map { Wire.item(it) }
 
     private suspend fun fetchVault(vaultId: VaultId): com.example.vault.shared.model.Vault? =
@@ -406,6 +442,28 @@ class SupabaseSyncApi(
             ENTITY_ITEM,
             ENTITY_TOMBSTONE,
         )
+
+        /**
+         * The columns `sync_pull` projects for `item` — which is exactly the column-level SELECT
+         * grant on the table. A direct table read must name these and nothing more; see
+         * [fetchItems].
+         */
+        val ITEM_COLUMNS: List<String> = listOf(
+            "id", "vault_id", "type", "author_person_id", "authored_by_owner", "provenance",
+            "body", "body_sealed", "body_key_version", "body_lang", "collection_id",
+            "submitted_via_link_id", "prompt_id", "prompt_version", "created_at",
+            "event_date", "event_date_precision", "visibility", "moderation_state",
+            "revealed_at", "consent_surfaceable_unprompted", "consent_printable",
+            "consent_author_revocable", "updated_at",
+        )
+
+        /**
+         * A uuid no row can sort after. A cursor `(fence, this)` means "everything at or before
+         * the fence has been seen", which is true when the streams returned nothing at or below
+         * it — and it is strictly above the previous cursor, so the session does not read the
+         * empty page as a stalled stream.
+         */
+        const val ID_AFTER_EVERY_UUID: String = "ffffffff-ffff-ffff-ffff-ffffffffffff"
     }
 }
 

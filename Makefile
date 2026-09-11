@@ -10,7 +10,7 @@ GRADLE := ./gradlew
 
 .DEFAULT_GOAL := help
 .PHONY: help setup doctor db-up db-down db-reset db-new types contract tokens \
-        web worker android test check clean
+        web worker android test web-test check clean db-test
 
 help: ## show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -54,6 +54,9 @@ tokens: ## regenerate design tokens -> Kotlin + CSS
 test: ## shared-module tests (pure JVM, no emulator)
 	$(GRADLE) :shared:allTests
 
+web-test: ## web unit tests: node's own runner over web/src/**/*.test.mts (no runner dependency)
+	node --import ./tools/web-test-loader.mjs --test 'web/src/**/*.test.mts'
+
 web: ## dev-serve the contributor flow
 	cd web && npm run dev
 
@@ -68,18 +71,16 @@ check: ## the pre-push gate
 	@tools/gen-types.sh && git diff --exit-code -- web/src/lib/db worker/src/db \
 	  || (echo "generated types are stale — commit them" && exit 1)
 	cd web && npm run check
+	$(MAKE) web-test
 	cd worker && npx tsc --noEmit
 
 clean:
 	$(GRADLE) clean
 
-db-test: ## reset, then run the SQL verification suite (tests mutate seed state)
-	@supabase db reset >/dev/null 2>&1 || (echo "local stack not running — make db-up" && exit 1)
+db-test: ## reset, then run the SQL verification suite; exits non-zero on any ERROR, missing PASS or SKIPPED
 	@# Files starting with _ are helpers, not tests. _shim.sql in particular stands in
 	@# for Supabase's auth schema on a bare cluster and FAILS against the real stack,
-	@# which owns schema auth. Its own header says it must not load when the stack is up.
-	@for f in $$(ls supabase/tests/*.sql | grep -v '/_'); do \
-	  echo "--- $$f"; \
-	  psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f $$f 2>&1 \
-	    | grep -E "NOTICE|ERROR" | sed 's/^psql.*NOTICE:  //'; \
-	done
+	@# which owns schema auth. tools/db-test.sh skips them, and — unlike the grep
+	@# this used to be — actually fails: psql runs with ON_ERROR_STOP, every TEST
+	@# label declared in a file must report PASS, and a SKIPPED test is a failure.
+	@tools/db-test.sh

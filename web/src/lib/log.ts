@@ -40,7 +40,10 @@ export function log(level: LogLevel, event: string, fields: LogFields = {}): voi
 	const safe: LogFields = {};
 	for (const [key, value] of Object.entries(fields)) {
 		if (FORBIDDEN.has(key)) {
-			if (import.meta.env.DEV) {
+			// `import.meta.env` is Vite's; under `node --test` (tools/web-test-loader.mjs)
+			// it is undefined, and a logger that throws on its own guard is worse
+			// than one that drops the field.
+			if (import.meta.env?.DEV) {
 				throw new Error(
 					`log("${event}"): field "${key}" may carry message content or a secret. TECH.md §6.`
 				);

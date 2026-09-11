@@ -17,7 +17,8 @@ import { correlationId } from './crypto';
 import type { ServerConfig } from './env';
 import { ApiError } from './http';
 import type { IdempotencyLookup, IdempotencyStore } from './idempotency';
-import { openDescriptor } from './media/tickets';
+import { commitAfterSubmit, type MediaCommitter } from './media/commit';
+import { openMediaDescriptor, type OpenedDescriptor } from './media/tickets';
 import {
 	CollectionPreview,
 	MAX_MEDIA_PER_ITEM,
@@ -91,7 +92,13 @@ export async function submitContribution(
 	config: ServerConfig,
 	session: ContributorSession,
 	request: SubmitRequest,
-	store: IdempotencyStore
+	store: IdempotencyStore,
+	/**
+	 * Promotes the photo's `media_object` to `uploaded` once the item exists
+	 * (`media/commit.ts`). `null` when this deployment has no service-role key;
+	 * the outcome is logged and never fails the write.
+	 */
+	committer: MediaCommitter | null = null
 ): Promise<{ result: SubmitResult; replayed: boolean }> {
 	/*
 	 * THE SESSION'S `jti` IS PART OF THE KEY, AND HAS TO BE.
@@ -142,9 +149,10 @@ export async function submitContribution(
 	}
 
 	try {
-		const media = request.media
-			? [await openDescriptor(config, request.media, session.collectionId)]
+		const opened: OpenedDescriptor[] = request.media
+			? [await openMediaDescriptor(config, request.media, session.collectionId)]
 			: [];
+		const media = opened.map((descriptor) => descriptor.args);
 		if (media.length > MAX_MEDIA_PER_ITEM) throw new ApiError('rejected');
 
 		/*
@@ -180,6 +188,18 @@ export async function submitContribution(
 		}
 
 		await store.complete(key, parsed.data);
+
+		// The words are written and the receipt is recorded. Now, and only now,
+		// the photo is committed with the hash the server computed — and nothing
+		// about that step can un-succeed the write (`commitAfterSubmit` never
+		// throws).
+		for (const descriptor of opened) {
+			await commitAfterSubmit(committer, {
+				r2Key: descriptor.args.r2_key,
+				contentHashHex: descriptor.contentHashHex,
+				byteSize: descriptor.args.byte_size
+			});
+		}
 
 		log('info', 'contribute.submitted', {
 			collection_id: session.collectionId,

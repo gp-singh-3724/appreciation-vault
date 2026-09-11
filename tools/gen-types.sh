@@ -33,7 +33,9 @@ ENUMS_OUT="$ROOT/supabase/generated/enums.json"
 
 supabase_env
 
-TMP="$(mktemp -t avault-types)"
+# `mktemp -t NAME` is BSD-only: GNU mktemp needs a template with X's or it
+# fails with "too few X's". This form is identical on both.
+TMP="$(mktemp "${TMPDIR:-/tmp}/avault-types.XXXXXX")"
 trap 'rm -f "$TMP" "$TMP.err" "$TMP.enums" "$TMP.enums.json"' EXIT
 
 note "generating types for schemas: $SCHEMAS"

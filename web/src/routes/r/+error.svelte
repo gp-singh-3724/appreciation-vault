@@ -1,17 +1,33 @@
 <script lang="ts">
 	/**
-	 * A reveal link that does not resolve.
+	 * A reveal link that does not resolve, or cannot be opened right now.
 	 *
-	 * Expired, revoked, mistyped, or never real — they all land here and they all
-	 * say the same thing, because a page that distinguished them would be an
-	 * oracle for guessing tokens (TECH.md §6).
+	 * Two sentences, chosen by status and nothing else:
+	 *
+	 *   404  Expired, revoked, mistyped, or never real — they all land here and
+	 *        they all say the same thing, because a page that distinguished them
+	 *        would be an oracle for guessing tokens (TECH.md §6).
+	 *   503  A real link the server could not render completely. Told apart from
+	 *        404 on purpose: someone told "not valid" on their birthday has no
+	 *        reason to try again in five minutes, and nothing has been lost.
+	 *   429  Too many opens from one address. Same room, same tone.
 	 *
 	 * The tone matters more than usual. Someone may have arrived here on their
 	 * birthday expecting the thing this product exists for. So: no error code, no
 	 * warning colour, no red anything, no "oops". One sentence, in the same room
 	 * as everything else.
 	 */
+	import { page } from '$app/state';
 	import { m } from '$lib/paraglide/messages.js';
+	import { t } from '$lib/components/reveal/copy';
+
+	const line = $derived(
+		page.status === 503
+			? t('link_not_right_now')
+			: page.status === 429
+				? t('link_too_many')
+				: m.link_not_valid()
+	);
 </script>
 
 <svelte:head>
@@ -19,7 +35,7 @@
 </svelte:head>
 
 <div class="screen">
-	<p class="line">{m.link_not_valid()}</p>
+	<p class="line">{line}</p>
 </div>
 
 <style>

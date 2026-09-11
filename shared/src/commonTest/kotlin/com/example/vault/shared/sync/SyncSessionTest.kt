@@ -11,15 +11,16 @@ import com.example.vault.shared.model.ItemId
 import com.example.vault.shared.model.ModerationState
 import com.example.vault.shared.model.SurfacingPrefs
 import com.example.vault.shared.model.TimeZoneId
-import com.example.vault.shared.model.Timestamp
 import com.example.vault.shared.model.Tombstone
 import com.example.vault.shared.model.TombstoneReason
 import com.example.vault.shared.model.Vault
 import com.example.vault.shared.model.Visibility
+import com.example.vault.shared.stampAt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -286,7 +287,11 @@ class SyncSessionTest {
         val cursor = SyncCursorCodec.decode(state.cursor)
         assertTrue(cursor != null)
         assertEquals("item-1", cursor.id)
-        assertEquals(Timestamp(100), cursor.updatedAt)
+        assertEquals(
+            "1970-01-01T00:00:00.000100+00:00",
+            cursor.updatedAt.wire,
+            "the cursor carries the server's stamp character for character, not a rounding of it",
+        )
         assertEquals(1, store.commits, "the page and its cursor are one transaction, not two")
     }
 
@@ -335,7 +340,7 @@ class SyncSessionTest {
         val session = SyncSession(VAULT, store)
         session.start()
 
-        val stuck = SyncCursor(1, at(100), "item-1").encode()
+        val stuck = SyncCursor(1, stampAt(100), "item-1").encode()
         val first = PullPage(
             vaultId = VAULT,
             epoch = 1,
@@ -346,9 +351,63 @@ class SyncSessionTest {
         assertTrue(session.apply(first) is PullStep.Continue)
 
         // The server hands back the same cursor again while still claiming there is more.
-        val repeated = first.copy(items = listOf(item("item-1", 100)))
+        val repeated = first.copy(items = listOf(item("item-1", 100, visibility = Visibility.HIDDEN)))
         val step = session.apply(repeated)
         assertTrue(step is PullStep.Done, "a non-advancing cursor must end the run, not loop")
+
+        // The cursor is refused; the page is not. Its rows are idempotent upserts, and a page
+        // that was fetched and then thrown away is a message that never lands.
+        assertEquals(
+            Visibility.HIDDEN,
+            store.items[ItemId("item-1")]?.visibility,
+            "the refused page's rows must still be applied",
+        )
+        assertEquals(stuck, store.syncState?.cursor, "only the cursor stays where it was")
+        assertEquals(2, store.commits)
+    }
+
+    /**
+     * The exact shape of the reveal-day loss. A reveal restamps every approved item one
+     * microsecond apart, so a page boundary routinely falls inside a millisecond. A client that
+     * rounded the cursor to the millisecond sent back `.500000`, the server re-delivered the whole
+     * group, the client saw its own cursor come back and stopped — with the last rows of the
+     * reveal never written, and every later run stalling in the same place on a quiet vault.
+     *
+     * 201 rows, the last 30 in one millisecond, page size 200: the cut lands inside the group.
+     */
+    @Test
+    fun a_page_boundary_inside_a_millisecond_loses_nothing() {
+        val server = FakeServer()
+        val store = FakeLocalStore()
+
+        repeat(171) { i ->
+            val t = 1_000L * (i + 1)
+            server.write(item("item-${i.toString().padStart(3, '0')}", 0), t, t)
+        }
+        // The reveal: thirty items restamped +1µs apart inside the millisecond at 500ms.
+        repeat(30) { i ->
+            val t = 500_000L + i
+            server.write(item("reveal-${i.toString().padStart(2, '0')}", 0), t, t)
+        }
+
+        val pages = drain(SyncSession(VAULT, store, pageSize = 200), server)
+
+        assertEquals(2, pages.size, "200 then 1 — the boundary is inside the reveal group")
+        assertEquals(201, store.items.size, "every revealed item must land")
+        val boundary = assertNotNull(SyncCursorCodec.decode(pages[0].nextCursor))
+        assertEquals(
+            "1970-01-01T00:00:00.500028+00:00",
+            boundary.updatedAt.wire,
+            "the cursor names the exact microsecond the page ended at",
+        )
+        assertEquals(listOf(ItemId("reveal-29")), pages[1].items.map { it.id })
+
+        // A quiet vault afterwards is one empty round trip, not a stall.
+        val before = server.pulls
+        val again = drain(SyncSession(VAULT, store), server)
+        assertEquals(1, server.pulls - before)
+        assertEquals(0, again.sumOf { it.rowCount })
+        assertEquals(pages[1].nextCursor, store.syncState?.cursor)
     }
 
     @Test
@@ -396,7 +455,7 @@ class SyncSessionTest {
                 surfacingPrefs = prefs,
                 updatedAt = at(100),
             ),
-            nextCursor = SyncCursor(1, at(100), "vault-1").encode(),
+            nextCursor = SyncCursor(1, stampAt(100), "vault-1").encode(),
             hasMore = false,
         )
 
@@ -412,9 +471,12 @@ class SyncSessionTest {
     }
 
     /**
-     * An epoch bump throws the cache away, and the vault row goes with it. Stale prefs surviving
-     * a resync is the wrong failure: until the real value arrives again the default is
+     * An epoch bump replaces the cache, and the vault row goes with it. Stale prefs surviving a
+     * resync is the wrong failure: until the real value arrives again the default is
      * unprompted-off, which is the only safe direction for that column.
+     *
+     * But the replacement happens when the new epoch has *fully arrived*, not when the bump is
+     * detected — between the two the owner keeps reading what they had.
      */
     @Test
     fun an_epoch_bump_drops_the_cached_vault_row_too() {
@@ -431,7 +493,7 @@ class SyncSessionTest {
                     surfacingPrefs = SurfacingPrefs(unpromptedEnabled = true),
                     updatedAt = at(100),
                 ),
-                nextCursor = SyncCursor(1, at(100), "vault-1").encode(),
+                nextCursor = SyncCursor(1, stampAt(100), "vault-1").encode(),
                 hasMore = false,
             ),
         )
@@ -439,11 +501,112 @@ class SyncSessionTest {
 
         val second = SyncSession(VAULT, store)
         second.start()
-        val step = second.apply(
+        val restart = second.apply(
             PullPage(vaultId = VAULT, epoch = 2, nextCursor = null, hasMore = false),
         )
+        assertTrue(restart is PullStep.Continue, "a new epoch restarts the stream from the beginning")
+        assertNull(restart.next.cursor)
+        assertTrue(store.vault != null, "nothing is cleared until the new epoch has fully arrived")
 
-        assertTrue(step is PullStep.Continue, "a new epoch restarts the stream from the beginning")
+        val done = second.apply(
+            PullPage(vaultId = VAULT, epoch = 2, nextCursor = null, hasMore = false),
+        )
+        assertTrue(done is PullStep.Done)
         assertNull(store.vault, "prefs from a dead epoch must not survive the resync")
+        assertEquals(2L, store.syncState?.epoch)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // A full resync replaces the cache; it never empties it first
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * The 3am case. A resync that clears first and refetches second leaves the vault empty for
+     * exactly as long as the network takes — or forever, if it never comes back. The pages of the
+     * new epoch are held until the last one, then swapped in as one transaction.
+     */
+    @Test
+    fun a_full_resync_keeps_the_old_vault_readable_until_the_new_one_has_fully_arrived() {
+        val server = FakeServer()
+        val store = FakeLocalStore()
+
+        server.write(item("old-1", 0), 100, 100)
+        drain(SyncSession(VAULT, store), server)
+        assertEquals(setOf(ItemId("old-1")), store.items.keys)
+        val commitsBefore = store.commits
+
+        server.epoch = 2
+        server.write(item("new-1", 0), 200, 200)
+        server.write(item("new-2", 0), 300, 300)
+
+        val session = SyncSession(VAULT, store, pageSize = 1)
+        var request = session.start()
+
+        // The bump is detected. Nothing is cleared.
+        var step = session.apply(server.pull(request))
+        assertTrue(step is PullStep.Continue)
+        request = step.next
+        assertEquals(setOf(ItemId("old-1")), store.items.keys)
+
+        // Two of three pages of the new epoch arrive. Still nothing is cleared, and nothing is
+        // persisted: the sync state still names the old epoch and the old cursor.
+        step = session.apply(server.pull(request))
+        assertTrue(step is PullStep.Continue)
+        request = step.next
+        step = session.apply(server.pull(request))
+        assertTrue(step is PullStep.Continue)
+        assertEquals(setOf(ItemId("old-1")), store.items.keys, "mid-rebuild the owner reads the old vault")
+        assertEquals(1L, store.syncState?.epoch)
+        assertEquals(commitsBefore, store.commits, "a partial rebuild commits nothing")
+
+        // The network dies here. The next run starts the rebuild over from the persisted state,
+        // and this time it completes: one transaction swaps the whole cache.
+        val pages = drain(SyncSession(VAULT, store, pageSize = 1), server)
+        assertTrue(pages.size >= 3)
+        assertEquals(
+            setOf(ItemId("old-1"), ItemId("new-1"), ItemId("new-2")),
+            store.items.keys,
+            "the new epoch's full stream, and only it, is what the cache now holds",
+        )
+        assertEquals(2L, store.syncState?.epoch)
+        assertEquals(commitsBefore + 1, store.commits, "the swap is exactly one transaction")
+        assertEquals(pages.last().nextCursor, store.syncState?.cursor)
+    }
+
+    @Test
+    fun a_rebuild_that_will_not_advance_leaves_the_old_vault_untouched() {
+        val store = FakeLocalStore()
+        val first = SyncSession(VAULT, store)
+        first.start()
+        val stamp = SyncCursor(1, stampAt(100), "item-1").encode()
+        first.apply(
+            PullPage(
+                vaultId = VAULT,
+                epoch = 1,
+                items = listOf(item("item-1", 100)),
+                nextCursor = stamp,
+                hasMore = false,
+            ),
+        )
+        val commits = store.commits
+
+        val second = SyncSession(VAULT, store)
+        second.start()
+        assertTrue(second.apply(PullPage(VAULT, epoch = 2, nextCursor = null, hasMore = false)) is PullStep.Continue)
+        val stuck = SyncCursor(2, stampAt(50), "x").encode()
+        assertTrue(
+            second.apply(
+                PullPage(VAULT, epoch = 2, items = listOf(item("item-2", 50)), nextCursor = stuck, hasMore = true),
+            ) is PullStep.Continue,
+        )
+        val step = second.apply(
+            PullPage(VAULT, epoch = 2, items = listOf(item("item-2", 50)), nextCursor = stuck, hasMore = true),
+        )
+
+        assertTrue(step is PullStep.Done, "a stream that will not advance cannot complete a rebuild")
+        assertEquals(setOf(ItemId("item-1")), store.items.keys, "a partial set never replaces a whole cache")
+        assertEquals(1L, store.syncState?.epoch)
+        assertEquals(stamp, store.syncState?.cursor)
+        assertEquals(commits, store.commits)
     }
 }

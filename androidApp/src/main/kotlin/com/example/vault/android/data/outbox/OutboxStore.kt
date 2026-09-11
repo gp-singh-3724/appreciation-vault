@@ -14,6 +14,7 @@ import com.example.vault.shared.sync.FieldDelta
 import com.example.vault.shared.sync.MutableField
 import com.example.vault.shared.sync.PushBatch
 import com.example.vault.shared.sync.PushOp
+import com.example.vault.shared.sync.ServerStamp
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
@@ -46,6 +47,8 @@ class OutboxStore(
             field_ = codec.fieldName(delta.field),
             value_json = codec.encodeValue(delta.value),
             observed_at = delta.observedAt.epochMillis,
+            // The server's own string, so the push can hand it straight back.
+            observed_stamp = delta.observedStamp?.wire,
         )
     }
 
@@ -142,13 +145,21 @@ class OutboxStore(
     }
 }
 
-/** Convenience constructors for the four deltas the M3 vault app can actually produce. */
+/**
+ * Convenience constructors for the four deltas the M3 vault app can actually produce.
+ *
+ * [observedStamp] is the item row's `updated_at_wire` as it stands in the transaction that queues
+ * the delta — `selectObservedStamp` in `Item.sq` — and null only for a row the server has never
+ * stamped. See [FieldDelta.observedStamp] for why it is the version, not the clock, that the
+ * server is asked to compare against.
+ */
 internal fun itemVisibilityDelta(
     clientEventId: ClientEventId,
     vaultId: VaultId,
     itemId: ItemId,
     visibility: com.example.vault.shared.model.Visibility,
     observedAt: Timestamp,
+    observedStamp: ServerStamp?,
 ): FieldDelta = FieldDelta(
     clientEventId = clientEventId,
     vaultId = vaultId,
@@ -156,6 +167,7 @@ internal fun itemVisibilityDelta(
     field = MutableField.ITEM_VISIBILITY,
     value = DeltaValue.OfVisibility(visibility),
     observedAt = observedAt,
+    observedStamp = observedStamp,
 )
 
 internal fun itemSurfaceableDelta(
@@ -164,6 +176,7 @@ internal fun itemSurfaceableDelta(
     itemId: ItemId,
     surfaceable: Boolean,
     observedAt: Timestamp,
+    observedStamp: ServerStamp?,
 ): FieldDelta = FieldDelta(
     clientEventId = clientEventId,
     vaultId = vaultId,
@@ -171,4 +184,5 @@ internal fun itemSurfaceableDelta(
     field = MutableField.ITEM_CONSENT_SURFACEABLE_UNPROMPTED,
     value = DeltaValue.OfBoolean(surfaceable),
     observedAt = observedAt,
+    observedStamp = observedStamp,
 )

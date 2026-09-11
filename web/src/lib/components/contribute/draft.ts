@@ -62,7 +62,30 @@ export function emptyDraft(): ContributionDraft {
  * would be exactly the block §4 forbids.
  */
 export function canSubmit(draft: ContributionDraft): boolean {
-	return draft.promptId !== null && draft.whatHappened.trim().length > 0;
+	return submitProblem(draft) === null;
+}
+
+/**
+ * WHY a draft cannot be sent, so the page can say the true thing.
+ *
+ * Two states, two sentences, two focus targets. Before this was one function
+ * and one message, "Write something in the first box" fired for a contributor
+ * who had not picked an anchor yet — and the first box it named did not exist
+ * on the screen, so the focus call went nowhere and the message was wrong.
+ *
+ *   'anchor'  nothing is chosen, so no boxes are open. Say "pick one above"
+ *             and put focus on the picker.
+ *   'empty'   an anchor is chosen and the first box is blank. Say so, and put
+ *             focus in that box.
+ *
+ * Still not a quality judgement of any kind (PROMPTS.md §4).
+ */
+export type SubmitProblem = 'anchor' | 'empty';
+
+export function submitProblem(draft: ContributionDraft): SubmitProblem | null {
+	if (draft.promptId === null) return 'anchor';
+	if (draft.whatHappened.trim().length === 0) return 'empty';
+	return null;
 }
 
 /* ── persistence ───────────────────────────────────────────────────────── */

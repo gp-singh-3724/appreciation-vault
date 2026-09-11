@@ -20,6 +20,7 @@ import com.example.vault.android.design.AvTheme
 import com.example.vault.android.design.toColor
 import com.example.vault.android.ui.LocalVaultActions
 import com.example.vault.android.ui.LocalVaultContent
+import com.example.vault.android.ui.unavailable.VaultUnavailableFlow
 import com.example.vault.android.work.VaultWork
 import com.example.vault.shared.design.generated.AvColours
 
@@ -45,14 +46,18 @@ import com.example.vault.shared.design.generated.AvColours
  *
  * ## What else the Activity does
  *
- * Three things, and each of them is here because it has nowhere better to be:
+ * Four things, and each of them is here because it has nowhere better to be:
  *
  * - it starts [AppSession] — the session on disk, and the SQLCipher vault behind it — from a
  *   coroutine, *after* the first frame (`TECH.md` C1, and the KDoc on [AppBootstrap]);
  * - it puts [AppVaultHost]'s state in front of the screens, which is how `ui.VaultScreens` stops
  *   rendering a permanently empty vault;
  * - it offers sign-in once, on a device that has never held a vault. That is not a gate on
- *   reading — see [AppSignIn], which is explicit about the difference.
+ *   reading — see [AppSignIn], which is explicit about the difference;
+ * - it renders the vault-unavailable face when the open failed. That open used to run inside
+ *   the `LaunchedEffect` below with no catch, so a full disk or a Keystore hiccup was a crash on
+ *   every launch. `AppSession` now catches it and exposes [AppSession.vaultFailure]; this is
+ *   where it becomes a screen with the crisis resources and an export still on it.
  */
 class MainActivity : ComponentActivity() {
 
@@ -70,7 +75,8 @@ class MainActivity : ComponentActivity() {
 
             // Behind the first frame, never in front of it. `AppSession.start` reads the session
             // file and then opens the SQLCipher vault, both on Dispatchers.IO; the composition
-            // above has already drawn by the time either finishes.
+            // above has already drawn by the time either finishes. It does not throw: every
+            // failure lands in `session.vaultFailure` and is rendered below.
             LaunchedEffect(session) {
                 // The Activity holds the session so `onResume` can pulse the clock and ask for a
                 // sync; nothing else outside the composition needs it.
@@ -83,7 +89,20 @@ class MainActivity : ComponentActivity() {
             val host = rememberAppVaultHost(session)
             val actions = rememberAppVaultActions(host)
 
-            if (session.neverHadAVault && !skippedSignIn) {
+            val failure = session.vaultFailure
+            if (failure != null && session.vault == null) {
+                // The vault did not open. Not a crash, not an empty vault: a face of its own,
+                // with "try again", the crisis resources and an export on it.
+                AvTheme {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(AvTheme.colours.ground.toColor()),
+                    ) {
+                        VaultUnavailableFlow(session = session, failure = failure)
+                    }
+                }
+            } else if (session.neverHadAVault && !skippedSignIn) {
                 // A device with no vault on it. See `AppSignIn` — this is not a sign-in wall, and
                 // it is never shown again once this phone knows which vault it holds.
                 AvTheme {

@@ -190,7 +190,8 @@ fi
 # One EXIT trap for the whole script. The scratch database is dropped unless
 # --keep; the log directory survives a failure, because a failed restore is
 # exactly when somebody wants to read the logs.
-LOGDIR="$(mktemp -d -t av-restore)"
+# Portable across BSD and GNU mktemp — see gen-types.sh.
+LOGDIR="$(mktemp -d "${TMPDIR:-/tmp}/av-restore.XXXXXX")"
 VERDICT=1
 
 on_exit() {

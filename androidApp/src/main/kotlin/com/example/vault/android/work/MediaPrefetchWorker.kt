@@ -2,8 +2,10 @@ package com.example.vault.android.work
 
 import android.content.Context
 import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
-import com.example.vault.android.data.VaultDataGraph
+import com.example.vault.AppBootstrap
+import kotlinx.coroutines.CancellationException
 
 /**
  * Blobs, in the background, after metadata.
@@ -15,6 +17,9 @@ import com.example.vault.android.data.VaultDataGraph
  * A partial run is a success: whatever is left keeps its place in the queue and the next run picks
  * it up in the same order. Only a run that fetched nothing while there was something to fetch is
  * worth retrying, which is what stops a permanently-404ing object from holding the schedule open.
+ *
+ * Opens the vault itself when the process has none — see [SyncWorker] and [BackgroundVault] for
+ * why `peek() ?: success` was a prefetch that never ran in any process WorkManager started.
  */
 class MediaPrefetchWorker(
     context: Context,
@@ -22,7 +27,13 @@ class MediaPrefetchWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val graph = VaultDataGraph.peek() ?: return Result.success()
+        val graph = try {
+            AppBootstrap.vaultForBackground(applicationContext)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (@Suppress("TooGenericExceptionCaught") _: Throwable) {
+            return Result.retry()
+        } ?: return Result.success()
 
         // Rounds inside one run, rather than the worker re-enqueuing itself. A unique work request
         // enqueued with KEEP while its own previous instance is still RUNNING is discarded, so
@@ -45,6 +56,9 @@ class MediaPrefetchWorker(
         // keep their place in the queue for next time.
         return if (fetched == 0 && failed > 0) Result.retry() else Result.success()
     }
+
+    /** Never expedited today, but a worker that cannot run in the foreground is a trap left armed. */
+    override suspend fun getForegroundInfo(): ForegroundInfo = VaultWork.foregroundInfo(applicationContext)
 
     private companion object {
         const val MAX_ROUNDS = 8

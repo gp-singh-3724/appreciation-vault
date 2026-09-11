@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.vault.AddFailure
 import com.example.vault.android.design.AvShapes
 import com.example.vault.android.ui.copy.VaultCopy
 import com.example.vault.android.ui.model.AddKind
@@ -75,6 +76,14 @@ fun ComposeItemScreen(
     onSave: (NewItem) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * True while the host is committing the last "Keep this". The button is held and the draft
+     * stays on screen: the composer no longer leaves until the row has landed — see
+     * `VaultScreens.AddYourOwn` and `AddOutcome`.
+     */
+    busy: Boolean = false,
+    /** The last "Keep this" wrote nothing. Said under the button; the draft is untouched. */
+    failure: AddFailure? = null,
 ) {
     val colours = palette()
 
@@ -182,8 +191,20 @@ fun ComposeItemScreen(
 
         Gap(AvSpacing.Scale.xxl)
 
+        // A failed keep is said here, under the fields it left untouched. `TECH.md` §6 keeps
+        // exception text out of the app; this is a sentence chosen by the enum, never a message.
+        failure?.let(VaultCopy::addFailure)?.let { sentence ->
+            VaultText(
+                text = sentence,
+                token = AvType.uiSmall,
+                colour = colours.inkMuted.c(),
+                modifier = Modifier.semantics { contentDescription = sentence },
+            )
+            Gap(AvSpacing.Scale.lg)
+        }
+
         KeepButton(
-            enabled = hasSomething,
+            enabled = hasSomething && !busy,
             onClick = {
                 val body = ItemBody(what.trim(), why.trim()).takeIf { !it.isEmpty }
                 val parsedYear = year.toIntOrNull()?.takeIf { it in 1900..2999 }

@@ -156,6 +156,7 @@ internal fun vaultItemOf(
     cover_media_id: String?,
     last_surfaced_at: Long?,
     updated_at: Long,
+    @Suppress("UNUSED_PARAMETER") updated_at_wire: String?,
 ): VaultItem = VaultItem(
     id = ItemId(id),
     type = ItemType.fromWireName(type),
@@ -215,6 +216,7 @@ internal fun exportItemOf(
     cover_media_id: String?,
     last_surfaced_at: Long?,
     updated_at: Long,
+    updated_at_wire: String?,
 ): Item = Item(
     id = ItemId(id),
     vaultId = com.example.vault.shared.model.VaultId(vault_id),
@@ -245,6 +247,7 @@ internal fun exportItemOf(
     ),
     media = emptyList(),
     updatedAt = Timestamp(updated_at),
+    updatedAtWire = updated_at_wire,
 )
 
 /** The full model shape, for export and for anything that needs the two body halves as a pair. */

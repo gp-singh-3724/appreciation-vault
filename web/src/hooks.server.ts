@@ -29,14 +29,15 @@ const handleParaglide: Handle = ({ event, resolve }) =>
 	});
 
 /**
- * TECH.md §6 — the contributor link is an opaque secret in the URL path.
- * Nothing under /c or /v may be stored by a shared cache or handed to a search
- * engine, and the token must not leak sideways through a referrer.
+ * TECH.md §6 — the contributor link is an opaque secret in the URL path, and so
+ * are the recipient's reveal and vault links. Nothing under /c, /r or /v may be
+ * stored by a shared cache or handed to a search engine, and the token must not
+ * leak sideways through a referrer.
  */
 const handleSecrecy: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event);
 	const path = event.url.pathname;
-	if (path.startsWith('/c/') || path.startsWith('/v/')) {
+	if (path.startsWith('/c/') || path.startsWith('/r/') || path.startsWith('/v/')) {
 		response.headers.set('cache-control', 'no-store, private');
 		response.headers.set('referrer-policy', 'no-referrer');
 		response.headers.set('x-robots-tag', 'noindex, nofollow, noarchive');

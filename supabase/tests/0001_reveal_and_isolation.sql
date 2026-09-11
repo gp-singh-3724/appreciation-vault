@@ -11,7 +11,10 @@
 --   TEST 2   TECH.md §6, tenant isolation in the database. Nothing tied
 --            collection.recipient_vault_id to the vault owned by
 --            recipient_person_id, so a collection could deliver a whole
---            birthday into a third party's vault.
+--            birthday into a third party's vault. Since 0008 §4 the
+--            authenticated role cannot INSERT a collection at all (the product
+--            only ever used create_collection); the trigger that guards the
+--            privileged paths is exercised by tests/05 TEST 17c.
 --   TEST 3   PROMPTS.md §2 / FEATURES.md §3.1. Contributors were offered the
 --            self-authored sentinels alongside the anchors, and could submit
 --            against one — corrupting prompt_id, which §3.1 calls the
@@ -118,7 +121,11 @@ $$;
 reset role;
 
 -- ===========================================================================
--- TEST 2 — a collection may not deliver into a vault its recipient does not own
+-- TEST 2 — a collection may not deliver into a vault its recipient does not
+-- own. 0008 §4 closed the whole door: a direct INSERT by an authenticated
+-- account is refused before any row-level check runs (42501), for the
+-- cross-tenant case AND the honest one. create_collection (0005) is the
+-- only way in, and t_collection_recipient_owns_vault still guards it.
 -- ===========================================================================
 set role authenticated;
 select set_config('request.jwt.claim.sub',
@@ -134,13 +141,14 @@ begin
             'bbbbbbbb-0000-0000-0000-00000000b001',   -- someone else's vault
             'birthday', current_date + 30, '09:00', 'Asia/Kolkata', false);
     raise exception 'TEST 2 FAIL: cross-tenant collection was accepted';
-  exception when sqlstate '23514' then
-    raise notice 'TEST 2 PASS: cross-tenant collection rejected (23514)';
+  exception when insufficient_privilege then
+    raise notice 'TEST 2 PASS: direct INSERT into collection refused (42501)';
   end;
 end;
 $$;
 
--- ...and the honest case is untouched.
+-- ...and the honest case is refused the same way: there is no authenticated
+-- INSERT path to get right, only create_collection.
 do $$
 begin
   insert into public.collection (
@@ -150,7 +158,9 @@ begin
           'aaaaaaaa-0000-0000-0000-00000000a009',
           'bbbbbbbb-0000-0000-0000-00000000b009',
           'birthday', current_date + 30, '09:00', 'Asia/Kolkata', false);
-  raise notice 'TEST 2b PASS: a collection into the recipient''s own vault still works';
+  raise exception 'TEST 2b FAIL: a direct collection INSERT into one''s own vault still works';
+exception when insufficient_privilege then
+  raise notice 'TEST 2b PASS: even the honest direct INSERT is refused (42501); create_collection is the path';
 end;
 $$;
 reset role;
@@ -377,9 +387,18 @@ end;
 $$;
 
 -- ===========================================================================
--- TEST 7 — a rejection after the reveal is still a real removal with a
--- tombstone. The new trigger must not turn it back into a reveal.
+-- TEST 7 — organizer authority ends at the reveal (FEATURES.md §4.6, 0008 §3).
+-- Once a message has reached the recipient it is theirs: the organizer can no
+-- longer read it (item_select_organizer) and a 'rejected' from them is
+-- refused (42501), not turned into a hard delete out of the recipient's vault.
+-- Before 0008 this test asserted the opposite — that a post-reveal rejection
+-- removed the message and left a tombstone — which was the defect.
 -- ===========================================================================
+create temporary table t7 as
+  select i.id::text as v from public.item i
+   where i.collection_id = current_setting('av.test_coll')::uuid limit 1;
+grant select on t7 to authenticated;
+
 set role authenticated;
 select set_config('request.jwt.claim.sub',
                   '22222222-2222-2222-2222-222222222222', false) \g /dev/null
@@ -387,27 +406,35 @@ do $$
 declare
   v_coll uuid := current_setting('av.test_coll')::uuid;
   v_id   uuid;
-  v      jsonb;
 begin
   select i.id into v_id from public.item i where i.collection_id = v_coll limit 1;
-  v := public.moderate_item(v_id, 'rejected');
-  if (v ->> 'removed')::boolean is not true then
-    raise exception 'TEST 7 FAIL: a post-reveal rejection did not remove: %', v;
+  if v_id is not null then
+    raise exception 'TEST 7 FAIL: the organizer can still read a revealed item';
   end if;
-  raise notice 'TEST 7 PASS: a post-reveal rejection is still a removal';
+  begin
+    perform public.moderate_item((select t7.v from t7 limit 1)::uuid, 'rejected');
+    raise exception 'TEST 7 FAIL: a post-reveal rejection was accepted';
+  exception when sqlstate '42501' then
+    raise notice 'TEST 7 PASS: revealed items are unreadable to the organizer and a post-reveal rejection is refused (42501)';
+  end;
 end;
 $$;
 reset role;
 
 do $$
-declare v_n integer;
+declare v_n integer; v_state public.moderation_state;
 begin
   select count(*) into v_n from public.tombstone t
    where t.reason = 'moderation_rejected';
-  if v_n < 1 then
-    raise exception 'TEST 7b FAIL: removal left no tombstone';
+  if v_n <> 0 then
+    raise exception 'TEST 7b FAIL: a refused rejection left % tombstone(s)', v_n;
   end if;
-  raise notice 'TEST 7b PASS: the removal left a tombstone';
+  select i.moderation_state into v_state from public.item i
+   where i.id = (select t7.v from t7 limit 1)::uuid;
+  if v_state is distinct from 'approved' then
+    raise exception 'TEST 7b FAIL: the message is % after the refused rejection', v_state;
+  end if;
+  raise notice 'TEST 7b PASS: no tombstone; the message is still approved and in the vault';
 end;
 $$;
 

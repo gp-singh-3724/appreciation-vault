@@ -22,6 +22,7 @@ import com.example.vault.shared.model.VaultId
 import com.example.vault.shared.model.Visibility
 import com.example.vault.shared.sync.LocalStore
 import com.example.vault.shared.sync.LocalWriter
+import com.example.vault.shared.sync.ServerStamp
 import com.example.vault.shared.sync.SyncState
 
 internal val VAULT = VaultId("vault-1")
@@ -29,6 +30,23 @@ internal val OWNER = PersonId("person-owner")
 internal val FRIEND = PersonId("person-friend")
 
 internal fun at(millis: Long): Timestamp = Timestamp(millis)
+
+/** A server stamp at millisecond precision, for pages a test builds by hand. */
+internal fun stampAt(millis: Long): ServerStamp = ServerStamp.of(Timestamp(millis))
+
+/**
+ * The string PostgREST emits for an instant [micros] microseconds after the epoch: six fractional
+ * digits and a numeric offset, e.g. `1970-01-01T00:00:00.500028+00:00`. This is the precision the
+ * real server stamps at, and the precision [FakeServer] therefore stamps at.
+ */
+internal fun microIso(micros: Long): String {
+    val millis = micros.floorDiv(1_000L)
+    val rest = micros.mod(1_000L).toString().padStart(3, '0')
+    return Timestamp(millis).toIso8601().dropLast(1) + rest + "+00:00"
+}
+
+/** A server stamp [micros] microseconds after the epoch, carried exactly as the wire would. */
+internal fun stampMicros(micros: Long): ServerStamp = ServerStamp.parse(microIso(micros))
 
 internal fun item(
     id: String,

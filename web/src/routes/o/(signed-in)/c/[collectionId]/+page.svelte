@@ -1,9 +1,11 @@
 <script lang="ts">
-	import type { PageData } from './$types';
+	import { enhance } from '$app/forms';
+	import type { ActionData, PageData } from './$types';
 	import Screen from '$lib/components/organizer/Screen.svelte';
 	import Card from '$lib/components/organizer/Card.svelte';
 	import Button from '$lib/components/organizer/Button.svelte';
 	import Note from '$lib/components/organizer/Note.svelte';
+	import ShareLink from '$lib/components/organizer/ShareLink.svelte';
 	import {
 		formatInstantIn,
 		revealSentence,
@@ -11,7 +13,7 @@
 		writtenSentence
 	} from '$lib/components/organizer/words';
 
-	let { data }: { data: PageData } = $props();
+	let { data, form }: { data: PageData; form: ActionData } = $props();
 
 	const collection = $derived(data.collection);
 
@@ -28,6 +30,16 @@
 	const waiting = $derived(waitingSentence(data.pendingCount));
 	const anythingArrived = $derived(data.authorNames.length + data.anonymousCount > 0);
 	const revealed = $derived(collection.state === 'revealed');
+	/*
+	 * The recipient's own link — how an iPhone recipient gets the reveal at all
+	 * (TECH.md §4). Offered once the day is booked, so the organizer can prepare
+	 * the message before the birthday; it opens nothing until the clock has
+	 * revealed the collection. Minted by an explicit POST, shown on this page,
+	 * never fetched on a GET.
+	 */
+	const linkOfferable = $derived(collection.state === 'scheduled' || revealed);
+	const recipientLink = $derived(form && 'recipientLink' in form ? form.recipientLink : null);
+	const linkProblem = $derived(form && 'problem' in form ? form.problem : null);
 </script>
 
 <svelte:head>
@@ -102,6 +114,45 @@
 			</a>
 		{/if}
 	</div>
+
+	{#if linkOfferable}
+		<Card>
+			<span class="label">The link for {collection.recipientName}</span>
+			{#if recipientLink}
+				<ShareLink
+					url={recipientLink}
+					recipientName={collection.recipientName}
+					shareLabel="Send it to {collection.recipientName} on WhatsApp"
+				/>
+				<Note tone="quiet">
+					{#if revealed}
+						It opens now. Only {collection.recipientName} should have it.
+					{:else}
+						It opens on the day, not before — sending it early shows nothing. Only
+						{collection.recipientName} should have it.
+					{/if}
+				</Note>
+			{:else}
+				<Note tone="quiet">
+					{#if revealed}
+						What {collection.recipientName} opens to read the messages — on any phone,
+						with no app. Get it here and send it to them yourself.
+					{:else}
+						What {collection.recipientName} will open on the day — on any phone, with no
+						app. You can get it now and send it when the time comes.
+					{/if}
+				</Note>
+				{#if linkProblem === 'unconfigured'}
+					<Note tone="marked">The link cannot be made on this deployment yet.</Note>
+				{:else if linkProblem === 'not_scheduled'}
+					<Note tone="marked">Set the day first.</Note>
+				{/if}
+				<form method="POST" action="?/recipientLink" use:enhance>
+					<Button type="submit" variant="quiet" wide>Get the link for {collection.recipientName}</Button>
+				</form>
+			{/if}
+		</Card>
+	{/if}
 
 	{#if !anythingArrived && !revealed}
 		<Note tone="quiet">

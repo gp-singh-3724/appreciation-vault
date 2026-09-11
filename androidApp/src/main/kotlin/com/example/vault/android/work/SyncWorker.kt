@@ -2,9 +2,11 @@ package com.example.vault.android.work
 
 import android.content.Context
 import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
-import com.example.vault.android.data.VaultDataGraph
+import com.example.vault.AppBootstrap
 import com.example.vault.android.data.sync.SyncResult
+import kotlinx.coroutines.CancellationException
 
 /**
  * The background sync.
@@ -16,13 +18,23 @@ import com.example.vault.android.data.sync.SyncResult
  * vault, not whether the vault opens. There is no UI state anywhere that says "syncing", because
  * there is no moment at which the owner is supposed to wait for it.
  *
+ * ### It opens the vault itself
+ *
+ * This used to be `VaultDataGraph.peek() ?: return Result.success()`, and `peek()` is only ever
+ * non-null in a process where `MainActivity` has composed. WorkManager starts its own processes —
+ * after a reboot, on the periodic tick, when connectivity returns — and in every one of them this
+ * worker returned success having done nothing. See [BackgroundVault] and
+ * [AppBootstrap.vaultForBackground]: the vault is now opened from the persisted identity, exactly
+ * as the Activity would open it, and the worker declines only on a device that holds none.
+ *
  * ### Retry means retry, failure means stop
  *
  * `Result.retry()` for anything transient — no network, a 5xx, a 429, an expired token, a dropped
- * socket — so WorkManager's exponential backoff handles it. `Result.success()` when there is no
- * session: not being signed in is not a failure to back off from, and returning retry would burn the
- * backoff schedule on something no amount of waiting fixes. `Result.failure()` only for a server
- * answer that will not change — the run ends, and the next scheduled run starts clean.
+ * socket, a vault that would not open this time — so WorkManager's exponential backoff handles it.
+ * `Result.success()` when there is no session: not being signed in is not a failure to back off
+ * from, and returning retry would burn the backoff schedule on something no amount of waiting
+ * fixes. `Result.failure()` only for a server answer that will not change — the run ends, and the
+ * next scheduled run starts clean.
  *
  * The driver classifies all three; nothing is left to reach here as a thrown exception, because
  * WorkManager turns a throwing `doWork` into failure and a transport error would then never retry.
@@ -33,7 +45,17 @@ class SyncWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val graph = VaultDataGraph.peek() ?: return Result.success()
+        // A vault that would not open THIS time — the Keystore not answering yet after a reboot is
+        // the common case — is a retry, not a failure: the rows are on disk and the next attempt
+        // is a minute away. Null is different: this device holds no vault, and there is nothing
+        // to come back for.
+        val graph = try {
+            AppBootstrap.vaultForBackground(applicationContext)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (@Suppress("TooGenericExceptionCaught") _: Throwable) {
+            return Result.retry()
+        } ?: return Result.success()
 
         return when (graph.syncDriver.runOnce()) {
             is SyncResult.Completed -> {
@@ -61,4 +83,7 @@ class SyncWorker(
             is SyncResult.Rejected -> Result.failure()
         }
     }
+
+    /** See [VaultWork.foregroundInfo]: required on API 26–30 for an expedited request to run at all. */
+    override suspend fun getForegroundInfo(): ForegroundInfo = VaultWork.foregroundInfo(applicationContext)
 }

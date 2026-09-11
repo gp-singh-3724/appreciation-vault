@@ -1,17 +1,22 @@
-import { dev } from '$app/environment';
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { log } from '$lib/log';
 import type { VaultPayload } from '$lib/components/reveal/types';
+import { RATE_LIMITS, rateLimiterFor } from '$lib/server/ratelimit';
+import { fixturesEnabled, revealDeps } from '$lib/server/reveal/deps.server';
+import { vaultFixture } from '$lib/server/reveal/fixtures';
+import { resolveVault } from '$lib/server/reveal/resolve';
+import { RevealUnavailable } from '$lib/server/reveal/source';
+import { isWellFormedToken } from '$lib/server/reveal/token';
 
 /**
  * The read-only web vault. TECH.md §4 — "iPhone recipients in v1 get the
  * read-only web vault. Adequate, not good." It exists until the iOS target
  * arrives at Stage 2, and no iOS source set is created before then.
  *
- * Milestone 2 builds the reader (see `+page.svelte` and
- * `$lib/components/reveal/VaultReader.svelte`): one message at a time, never a
- * scrolling wall (DESIGN.md §8.3), content-sized cards (§11), no feed (§13).
+ * The reader is `$lib/components/reveal/VaultReader.svelte`: one message at a
+ * time, never a scrolling wall (DESIGN.md §8.3), content-sized cards (§11), no
+ * feed (§13).
  *
  * NO SEARCH HERE, DELIBERATELY. TECH.md §6.2 — the web vault has no local
  * corpus, and the alternative (decrypting the whole vault into the browser tab)
@@ -19,59 +24,17 @@ import type { VaultPayload } from '$lib/components/reveal/types';
  * deterministic encryption to recover it either; both leak frequency, and these
  * messages are short and emotionally templated.
  *
- * STILL TO WIRE, exactly as for /r: exchange the opaque token server-side for a
- * short-lived scoped token (TECH.md §6 — a JWT is explicitly rejected),
- * server-side decrypt of the items this token may read, per request, and a
- * signed short-TTL R2 URL per media object. Never a public bucket. Until that
- * exists the token resolves to nothing and the page says the link is not valid,
- * rather than rendering a half-built vault.
+ * THE DATA PATH is the reveal's, exactly: the token is a signed recipient
+ * capability (`$lib/server/reveal/token.ts`), the rows come through
+ * `open_for_export()` as service_role — gated to `revealed_at is not null`,
+ * audited — and bodies are opened server-side, per request, through the one
+ * envelope format. Photos are signed short-TTL R2 URLs. Never a public bucket.
  */
 
 /** Never prerender: the path segment is a secret. */
 export const prerender = false;
 
-const TOKEN_PATTERN = /^[A-Za-z0-9_-]{22,128}$/;
-
-/** Dev-only, so the reader can be run before the data plane exists. */
-const FIXTURE_TOKEN = 'dev-preview-vault';
-
-function fixture(): VaultPayload {
-	return {
-		recipientName: 'Ananya',
-		messages: [
-			{
-				id: 'v1',
-				whatHappened:
-					'When my dad was in hospital you drove four hours and sat with me and didn’t say anything, and that was the right thing.',
-				whyItMattered: '',
-				bodyLang: 'en',
-				authorName: 'Priya',
-				dateLabel: 'March 2024',
-				photoUrl: null
-			},
-			{
-				id: 'v2',
-				whatHappened: 'तुम बचपन में भी हार नहीं मानती थीं। वो आज भी नहीं बदला।',
-				whyItMattered: '',
-				bodyLang: 'hi',
-				authorName: 'माँ',
-				dateLabel: 'मार्च 2024',
-				photoUrl: null
-			},
-			{
-				id: 'v3',
-				whatHappened: 'The week I moved cities you called every night for nine nights.',
-				whyItMattered: 'You never mentioned it afterwards, so I am mentioning it now.',
-				bodyLang: 'en',
-				authorName: 'Dev',
-				dateLabel: 'March 2024',
-				photoUrl: null
-			}
-		]
-	};
-}
-
-export const load: PageServerLoad = ({ params, setHeaders }) => {
+export const load: PageServerLoad = async ({ params, setHeaders, platform, getClientAddress }) => {
 	// Belt and braces with `hooks.server.ts`, which already sets these for /v.
 	setHeaders({
 		'cache-control': 'no-store, private',
@@ -81,10 +44,40 @@ export const load: PageServerLoad = ({ params, setHeaders }) => {
 
 	const token = params.vaultToken;
 
-	// The shape is checked before anything else looks at it. A token that is not
-	// one never reaches a lookup.
-	const wellFormed = TOKEN_PATTERN.test(token) || (dev && token === FIXTURE_TOKEN);
-	const payload = wellFormed && dev && token === FIXTURE_TOKEN ? fixture() : null;
+	const verdict = await rateLimiterFor(platform).consume(
+		`vault:${getClientAddress()}`,
+		RATE_LIMITS.reveal
+	);
+	if (!verdict.allowed) {
+		setHeaders({ 'retry-after': String(verdict.retryAfter) });
+		error(429, 'not_right_now');
+	}
+
+	let payload: VaultPayload | null = null;
+
+	if (fixturesEnabled(platform)) payload = vaultFixture(token);
+
+	if (payload === null) {
+		// The shape is checked before anything else looks at it. A token that is
+		// not one never reaches HMAC, let alone a lookup.
+		if (!isWellFormedToken(token)) error(404, 'link_not_valid');
+
+		const deps = revealDeps(platform);
+		if (deps === null) error(503, 'not_right_now');
+
+		try {
+			payload = await resolveVault(token, deps);
+		} catch (thrown) {
+			if (thrown instanceof RevealUnavailable) {
+				log('error', 'web_vault_unavailable', { code: thrown.code });
+				error(503, 'not_right_now');
+			}
+			log('error', 'web_vault_failed', {
+				kind: thrown instanceof Error ? thrown.name : 'unknown'
+			});
+			error(503, 'not_right_now');
+		}
+	}
 
 	// TECH.md §6 — structured fields only. Never the token, never any body.
 	log('info', 'web_vault_opened', {

@@ -15,6 +15,7 @@ package com.example.vault.shared.model
 internal object Iso8601 {
 
     private const val MILLIS_PER_DAY = 86_400_000L
+    private const val NANOS_PER_MILLI = 1_000_000
 
     fun formatInstant(epochMillis: Long): String {
         val days = epochMillis.floorDiv(MILLIS_PER_DAY)
@@ -34,11 +35,29 @@ internal object Iso8601 {
     }
 
     /**
+     * An instant the way the wire carries it: whole milliseconds since the epoch, plus the
+     * nanoseconds *within* that millisecond that [Timestamp] cannot hold.
+     *
+     * Postgres stamps are microseconds and the sync cursor is ordered by them (`TECH.md` §5.1);
+     * a reveal restamps every approved item one microsecond apart, so hundreds of rows share a
+     * millisecond. Anything that orders or resumes the stream must see the whole fraction.
+     */
+    data class InstantParts(val epochMillis: Long, val nanosOfMilli: Int) {
+        init { require(nanosOfMilli in 0 until NANOS_PER_MILLI) { "nanos out of range" } }
+    }
+
+    /**
      * Accepts `2026-09-08T10:00:00Z`, `…10:00:00.123456+00:00`, `…+05:30` and a bare
      * `2026-09-08T10:00:00` (treated as UTC). PostgREST emits microsecond precision with a
      * numeric offset, so both of those must parse.
+     *
+     * Truncates towards the millisecond. Only the parts of the model that live at millisecond
+     * precision should call this; the cursor goes through [parseInstantParts].
      */
-    fun parseInstant(text: String): Long {
+    fun parseInstant(text: String): Long = parseInstantParts(text).epochMillis
+
+    /** The full-precision form of [parseInstant]. Fractions beyond nine digits are truncated. */
+    fun parseInstantParts(text: String): InstantParts {
         val s = text.trim()
         require(s.length >= 19) { "not an ISO-8601 instant" }
         require(s[4] == '-' && s[7] == '-') { "not an ISO-8601 instant" }
@@ -52,15 +71,18 @@ internal object Iso8601 {
 
         var i = 19
         var millis = 0
+        var nanosOfMilli = 0
         if (i < s.length && s[i] == '.') {
             i++
             val start = i
             while (i < s.length && s[i].isDigit()) i++
-            // Truncate towards millisecond precision; pad shorter fractions.
             val frac = s.substring(start, i)
             require(frac.isNotEmpty()) { "empty fractional second" }
-            val threeDigits = (frac + "000").substring(0, 3)
-            millis = threeDigits.toInt()
+            // Pad to nine digits: the first three are the millisecond, the next six the
+            // nanoseconds within it. Postgres never emits more than six in total.
+            val nineDigits = (frac + "000000000").substring(0, 9)
+            millis = nineDigits.substring(0, 3).toInt()
+            nanosOfMilli = nineDigits.substring(3, 9).toInt()
         }
 
         var offsetMinutes = 0
@@ -86,8 +108,22 @@ internal object Iso8601 {
         val days = daysFromCivil(year, month, day)
         val utcMillis = days * MILLIS_PER_DAY +
             hour * 3_600_000L + minute * 60_000L + second * 1_000L + millis
-        return utcMillis - offsetMinutes * 60_000L
+        return InstantParts(utcMillis - offsetMinutes * 60_000L, nanosOfMilli)
     }
+
+    /**
+     * A fixed-width UTC rendering with nine fractional digits, e.g.
+     * `2026-09-08T10:00:00.123456000Z`.
+     *
+     * Every instant renders to the same width, so **lexical order is instant order** — which is
+     * what lets the sync layer order rows by the server's stamp without a type that holds
+     * sub-millisecond precision. Exact for any Postgres stamp (six digits) with room to spare.
+     * Not sent anywhere: the wire carries the server's own string back verbatim.
+     */
+    fun canonicalInstant(parts: InstantParts): String =
+        formatInstant(parts.epochMillis).dropLast(1) + pad6(parts.nanosOfMilli) + "Z"
+
+    fun canonicalInstant(text: String): String = canonicalInstant(parseInstantParts(text))
 
     fun formatDate(year: Int, month: Int, day: Int): String =
         pad4(year) + "-" + pad2(month) + "-" + pad2(day)
@@ -140,6 +176,11 @@ internal object Iso8601 {
         v < 10 -> "00$v"
         v < 100 -> "0$v"
         else -> v.toString()
+    }
+
+    private fun pad6(v: Int): String {
+        val digits = v.toString()
+        return "000000".substring(digits.length) + digits
     }
 
     private fun pad4(v: Int): String = when {

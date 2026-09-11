@@ -27,6 +27,16 @@ Green, checked on this machine:
 
 Blocked on the owner, and only on the owner: **§1**.
 
+**Known and not shipped.** Honestly, because the checklist is only worth anything if it is
+complete:
+
+| | Where it stands |
+| --- | --- |
+| **The recipient's reveal on the web** (`/r/<token>`) and the **read-only web vault** (`/v/<token>`) | **Wired to real data** — the token is a signed capability bound to one recipient, one vault and one collection (`web/src/lib/server/reveal/token.ts`), the rows come through `open_for_export()` (0006, gated to revealed items, audited) as `service_role`, bodies are opened server-side, photos are signed short-TTL R2 URLs. The organizer mints the link from the collection page once the day is booked. **Two honest limits:** (a) the token is signed under `AV_SESSION_KEY`, not hash-stored — rotating that secret invalidates every recipient link, and the organizer mints a new one (no message is affected); a `recipient_link` row is the right long-term shape and needs a migration. (b) A vault that has been resealed under envelope encryption cannot be opened in production until the KMS wrapper exists (`TECH.md` §6, §1.4 below) — the page then says "not right now" rather than rendering a reveal one card short. Until the reseal pass runs, bodies are plaintext and the path works end to end. |
+| **The recipient claiming their vault** (account recovery and handover) | **Not shipped.** The web routes under `/o/account` are written against `web/src/lib/server/recovery/schema.sql`, which **is not a migration and is not applied** by `supabase db reset` — it is the migration the feature needs, written out to be lifted into `supabase/migrations/` by whoever owns that directory. Until it lands, PostgREST answers PGRST202 and the pages say so in plain words. A recipient who never signed in cannot yet take over the vault created for them; an owner who lost their mailbox cannot yet recover. `TECH.md` §7 point 2 calls this "the worst kind" of support ticket. |
+| **`media_commit`** — the promotion of an uploaded photo from `pending` to `uploaded` | **Wired, both ends.** The web side computes the object's sha256 and calls `public.media_commit(p_media_id, p_content_hash, p_byte_size)` as `service_role` after the words are written (`web/src/lib/server/media/commit.ts`). The function is in `supabase/migrations/0008_release_review_fixes.sql` §6: EXECUTE granted to `service_role` only, plus a transaction-role check, and deliberately **no receipt-bearing overload** — the uploader must never be able to assert their own hash, and `supabase/tests/04` TEST 15 fails if that shape reappears. The web call therefore carries exactly those three arguments (`commit.test.mts` pins the wire shape). On a deployment without 0008 the call logs `media_commit_missing` and the photo stays `pending`, invisible in the reveal; a 42501 logs `media_commit_failed`. Either is a loud error line, and **words are never refused over it.** |
+| **Android release string resources** | See §1.4 — a release build without them sends an empty API key. |
+
 ---
 
 ## 1. The gates. Nothing ships past these
@@ -117,10 +127,75 @@ out of scope for the work that produced this document:
 | Media storage | — | R2 credentials |
 | Envelope encryption | — | a real KMS (`TECH.md` §6) |
 | Payments | — | Razorpay merchant account (`TECH.md` §3) |
+| `supabase_anon_key` (string resource) | **absent** | the project's anon (publishable) key, in `androidApp/src/main/res/values/` — see below |
+| `google_server_client_id` (string resource) | **absent** | the Supabase-configured **web** OAuth client id, same file — see below |
 
 `api.invalid` is the same fail-loud pattern as the package name: a release build wired to the
 wrong host dies at the first request instead of quietly talking to a placeholder that happens to
 exist. It is in `androidApp/build.gradle.kts`, in the `release` build type.
+
+**The two string resources are not optional, and their absence is quiet.** `AuthConfig.from()`
+(`androidApp/src/main/kotlin/com/example/vault/android/auth/AuthConfig.kt`) resolves both by
+*name* — `resources.getIdentifier("supabase_anon_key", "string", packageName)` — so that the
+auth code compiles whether or not `res/values/` has grown them. In a **debug** build a missing
+`supabase_anon_key` falls back to Supabase's published local demo key, which is why the emulator
+works with no setup. In a **release** build there is no fallback: the key resolves to `""` and
+**every request goes out with an empty `apikey`**, which Supabase answers with 401. Nothing
+crashes, nothing logs a config error; sign-in just fails. Neither resource exists in
+`strings.xml` today. Add them before §4:
+
+```xml
+<!-- androidApp/src/main/res/values/keys.xml — gitignore it if the values are per-environment -->
+<resources>
+    <string name="supabase_anon_key" translatable="false">eyJ…</string>
+    <string name="google_server_client_id" translatable="false">…apps.googleusercontent.com</string>
+</resources>
+```
+
+`google_server_client_id` may legitimately be absent — the Google affordance is then not offered
+and email sign-in carries on its own — but it is the **web** client id, not the Android one, or
+Supabase rejects the token with a bad-audience error and nothing more helpful.
+
+**The R8 implication, which `proguard-rules.pro` gets wrong.** Its §6 states that "nothing in this
+app resolves a font, drawable or string by name at runtime, so `isShrinkResources = true` has no
+dynamic lookup to miss" and that a `getIdentifier(...)` call anywhere would need a `tools:keep`.
+`AuthConfig` **is** that call. Resource shrinking traces `R.string.*` references and these two
+resources are never referenced by id, so the shrinker is entitled to strip them — at which point
+`getIdentifier` returns 0 and the release build behaves exactly as if the resource were missing:
+empty key, silent 401. Whether AGP's shrinker actually drops them depends on its string-name
+heuristics, which is not a thing to rely on for the credential every request carries. Before the
+first release build with real values, either:
+
+- add `androidApp/src/main/res/raw/keep.xml`:
+  `<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@string/supabase_anon_key,@string/google_server_client_id" />`,
+  **or**
+- change `AuthConfig.stringResource()` to reference `R.string.supabase_anon_key` directly once the
+  resources exist, and delete the `getIdentifier` path along with the paragraph in
+  `proguard-rules.pro` that says it does not exist.
+
+Then verify from the artifact, the way §2.1 does: `aapt2 dump resources` on the release APK must
+list both string names.
+
+---
+
+### 1.5 The web deploy's bindings
+
+`web/wrangler.jsonc` declares every binding the code reads — three KV namespaces
+(`AV_RATE_LIMIT`, `AV_IDEMPOTENCY`, `AV_PAYMENTS`) and the private R2 bucket (`MEDIA_BUCKET`) — with
+placeholder ids, and `web/src/lib/server/bindings.test.mts` (`make web-test`) fails if the code
+ever reads a binding that file does not declare. `wrangler deploy` refuses until the ids are real:
+
+```sh
+cd web
+npx wrangler kv namespace create AV_RATE_LIMIT      # paste each id into wrangler.jsonc
+npx wrangler kv namespace create AV_IDEMPOTENCY
+npx wrangler kv namespace create AV_PAYMENTS        # webhook event dedupe — payments/store.ts
+npx wrangler r2 bucket create appreciation-vault-media   # bucket_name in wrangler.jsonc; NEVER public
+```
+
+The secrets (`wrangler secret put`) are listed at the bottom of that file. `SUPABASE_SERVICE_ROLE_KEY`
+is among them now: the reveal and the media commit need it, and `web/src/lib/server/service_role.ts`
+is the one file that confines it.
 
 ---
 
@@ -401,6 +476,13 @@ account's testing requirement is known.
 [ ] package renamed off com.example, everywhere            §1.1   OWNER
 [ ] privacy policy live at a stable URL                    §1.2   OWNER
 [ ] API_BASE_URL points at the real host, not api.invalid  §1.4   OWNER
+[ ] supabase_anon_key + google_server_client_id string
+    resources present, kept through resource shrinking,
+    verified with aapt2 on the release APK                 §1.4   OWNER
+[ ] wrangler.jsonc: all three KV ids + the R2 bucket real;
+    secrets set                                            §1.5   OWNER
+[ ] recovery/schema.sql lifted into a migration, or the
+    vault-claim path accepted as unshipped for the test    §0
 [ ] Play account testing requirement confirmed             §1.3   OWNER
 [ ] data_extraction_rules.xml, or no-backup dir            §2.2
 [ ] keystore created, backed up off this laptop            §3.2   OWNER

@@ -92,8 +92,16 @@ WHERE m.vault_id = ?
 ORDER BY i.created_at DESC
 LIMIT ?;
 
+-- A full resync rebuilds the cache FROM THE SERVER, so it may only drop what the server holds.
+-- A row whose r2_key carries the `local:` prefix (MediaIngest.LOCAL_KEY_PREFIX) is a photo the
+-- owner kept on this device that has not been uploaded: the server has never heard of it, and
+-- the bytes it names on disk are the only copy. Deleting that row here is how an epoch bump or a
+-- purge horizon silently loses a photo (IDEA.md §6), and nothing would ever report it.
 clearMedia:
-DELETE FROM media_object WHERE vault_id = ?;
+DELETE FROM media_object WHERE vault_id = ? AND r2_key NOT LIKE 'local:%';
 
+-- The join rows go with the media rows they point at, and for the same reason survive with them:
+-- an un-uploaded photo's link to its item is part of what only this device knows.
 clearItemMedia:
-DELETE FROM item_media;
+DELETE FROM item_media
+WHERE media_id NOT IN (SELECT id FROM media_object WHERE r2_key LIKE 'local:%');

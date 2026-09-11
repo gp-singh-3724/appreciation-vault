@@ -46,6 +46,12 @@
  *     reach the browser by accident; it would take a deliberate copy into a
  *     response body.
  *
+ * Since this was written a second, read-side service-role transport exists at
+ * `$lib/server/service_role.ts`, for the recipient's reveal / web vault and the
+ * post-write media commit. It keeps the same discipline (a closed union of RPC
+ * names, no content column in any projection) and its own header says why it
+ * exists. The two are deliberately separate files: this one stays one RPC long.
+ *
  * The alternative — putting the webhook endpoint in the Cloudflare worker,
  * which already holds the key — was considered and is a legitimate future move.
  * It is not obviously better: the worker's fetch surface is an admin surface

@@ -104,7 +104,9 @@ export type SubkeyPurpose =
 	/** AES-GCM over the wrapped collection link secret. */
 	| 'session.wrap.v1'
 	/** HMAC over a media upload ticket and a media descriptor. */
-	| 'media.sign.v1';
+	| 'media.sign.v1'
+	/** HMAC over a recipient's reveal / web-vault capability (see reveal/token.ts). */
+	| 'reveal.sign.v1';
 
 const subkeyCache = new Map<string, Promise<CryptoKey>>();
 

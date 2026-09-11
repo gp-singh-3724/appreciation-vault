@@ -48,6 +48,10 @@ begin
      -- authenticates (STRATEGY.md §4), so these four MUST be anon-executable.
      -- Anything else appearing here is a new instance of the class of bug that
      -- made mark_collection_paid bypassable, and should fail this test.
+     -- own upload with the receipt secret submit_contribution issued, and a
+     -- contributor never authenticates. The function verifies the receipt (or
+     -- vault ownership) itself and answers 42501 to everything else; tests/04
+     -- exercises both refusals.
      and p.proname not in ('submit_contribution','collection_preview',
                            'revoke_by_receipt','create_collection_link');
   if leaky is not null then

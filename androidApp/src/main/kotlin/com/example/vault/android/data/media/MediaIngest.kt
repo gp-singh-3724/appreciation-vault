@@ -45,9 +45,10 @@ import java.security.MessageDigest
  * - The photo is on **this device only** until an upload path exists. Another device signed into
  *   the same vault pulls the item and renders it with the warm placeholder (`DESIGN.md` §10),
  *   which is the same, correct behaviour as a blob that has not been prefetched yet.
- * - A **full resync** (`clearMedia`) drops the pending row, because a full resync rebuilds the
- *   local cache from the server and the server has never heard of this photo. The blob survives
- *   in the store and is unreferenced from that point.
+ * - A **full resync** rebuilds the local cache from the server, and the server has never heard
+ *   of this photo — so `clearMedia` and `clearItemMedia` (`Media.sq`) leave every row whose
+ *   `r2_key` carries [LOCAL_KEY_PREFIX], and its `item_media` link, exactly where they are. The
+ *   row is the only thing that names the blob on disk; dropping it would lose the only copy.
  * - The upload worker, when it is written, needs one query this module cannot add: a
  *   `selectPendingUploads` in `shared/.../Media.sq` over `state = 'pending' AND local_path IS NOT
  *   NULL`. Everything else it needs — bytes, size, hash, mime, dimensions — is already on the row

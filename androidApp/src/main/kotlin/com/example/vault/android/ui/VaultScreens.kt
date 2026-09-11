@@ -25,7 +25,6 @@ import com.example.vault.AppNavigator
 import com.example.vault.AppScreens
 import com.example.vault.AvDestination
 import com.example.vault.AvPresentation
-import com.example.vault.UnwiredScreens
 import com.example.vault.VaultLoad
 import com.example.vault.android.safety.CrisisBinding
 import com.example.vault.android.safety.CrisisRegion
@@ -33,6 +32,7 @@ import com.example.vault.android.ui.add.AddYourOwnScreen
 import com.example.vault.android.ui.add.ComposeItemScreen
 import com.example.vault.android.ui.empty.EmptyStateScreen
 import com.example.vault.android.ui.model.AddKind
+import com.example.vault.android.ui.model.AddOutcome
 import com.example.vault.android.ui.model.CrisisResource
 import com.example.vault.android.ui.model.CrisisText
 import com.example.vault.android.ui.model.ReaderThread
@@ -43,6 +43,7 @@ import com.example.vault.android.ui.moment.MomentOfNeedScreen
 import com.example.vault.android.ui.people.PeopleScreen
 import com.example.vault.android.ui.people.PersonControlsScreen
 import com.example.vault.android.ui.reader.ReaderScreen
+import com.example.vault.android.ui.reveal.RevealScreen
 import com.example.vault.android.ui.support.c
 import com.example.vault.android.ui.support.compose
 import com.example.vault.android.ui.support.palette
@@ -113,9 +114,22 @@ class VaultScreens internal constructor(
      * `AppRoot` gives an [AvPresentation.Root] arrival, because that is exactly what this is: the
      * vault arriving, once, when the database finally answers. Without it the answer lands as a
      * hard cut in the middle of a cold start, which reads as a flicker rather than as a screen.
+     *
+     * ### The reveal leaves from here
+     *
+     * A ceremony waiting to happen — synced items whose `revealed_at` has fired, from a
+     * collection this device has not shown — arrives on `VaultContent.reveal`, and the vault is
+     * where it is answered: the moment the owner is on the home face, the shell goes to the
+     * reveal. Not from the reader, not from a sheet: a person mid-message is not interrupted by
+     * a birthday, they meet it on the way back.
      */
     @Composable
     override fun Home(navigator: AppNavigator) {
+        val pending = content.reveal
+        LaunchedEffect(pending?.collectionId) {
+            if (pending != null) navigator.go(AvDestination.Reveal(pending.collectionId))
+        }
+
         Crossfade(
             targetState = content.load,
             animationSpec = settleSpring.compose(),
@@ -162,12 +176,12 @@ class VaultScreens internal constructor(
      *
      * ### The arrival waits for its own answer
      *
-     * Asking is not answering. `AppVaultHost.askForOne` runs a local query, a second query for
-     * the photo and a bitmap decode before it puts anything on `VaultContent.thread`, and until
-     * it does, that field holds whatever the *last* visit left there — or null on the first one.
-     * Rendering it regardless is the [VaultLoad.UNKNOWN] mistake again in a second place: a first
-     * arrival read as "That is all of them." and a second arrival answered a fresh "read one"
-     * with the card it had already shown.
+     * Asking is not answering. `AppVaultHost.askForOne` runs a local query and a second query for
+     * the photo before it puts anything on `VaultContent.thread`, and until it does, that field
+     * holds whatever the *last* visit left there — or null on the first one. Rendering it
+     * regardless is the [VaultLoad.UNKNOWN] mistake again in a second place: a first arrival read
+     * as "That is all of them." and a second arrival answered a fresh "read one" with the card it
+     * had already shown.
      *
      * So the request is remembered as [ReaderRequest] — *what the host was holding when we asked*
      * — and [answeredThread] hands the screen null until the host puts something else there. The
@@ -251,12 +265,42 @@ class VaultScreens internal constructor(
     }
 
     /**
-     * The reveal ceremony is not built yet, and says so in the shell's own words rather than
-     * pretending. It is the one destination with no screen behind it.
+     * The reveal ceremony (`DESIGN.md` §7), on the messages the host assembled for it.
+     *
+     * The payload is `VaultContent.reveal` — the host builds it from the local database when
+     * synced items arrive carrying a `revealed_at` this device has not yet ceremonied, and the
+     * vault's home face navigates here. The ceremony's intensity comes from the collection's
+     * occasion through the tokens, inside `RevealScreen`; nothing here knows what a birthday is.
+     *
+     * Three things end the invitation, and each tells the host so the ceremony is not offered
+     * twice: breaking the seal (`onRevealOpened`, recorded at once so a process death mid-stack
+     * does not replay it), the quiet way onward into the vault, and the back gesture. The last
+     * two go to the vault and **forget the reveal** — `DESIGN.md` §7: *"the stack settles into
+     * the vault"*, and backing out of the vault into the ceremony you just had would undo that.
+     *
+     * With nothing pending for this id — a saved back stack restored after the ceremony was seen —
+     * the destination goes to the vault rather than showing a sealed pile with nothing under it.
      */
     @Composable
     override fun Reveal(destination: AvDestination.Reveal, navigator: AppNavigator) {
-        UnwiredScreens.Reveal(destination, navigator)
+        val pending = content.reveal?.takeIf { it.collectionId == destination.collectionId }
+        if (pending == null) {
+            LaunchedEffect(destination.collectionId) { navigator.replaceAll(AvDestination.Home) }
+            QuietGround()
+            return
+        }
+
+        val leave = {
+            actions.onRevealDone(pending.collectionId)
+            navigator.replaceAll(AvDestination.Home)
+        }
+        BackHandler(onBack = leave)
+
+        RevealScreen(
+            payload = pending.payload,
+            onOpened = { actions.onRevealOpened(pending.collectionId) },
+            onOpenVault = leave,
+        )
     }
 
     /**
@@ -281,10 +325,19 @@ class VaultScreens internal constructor(
      * the rule that saved instance state must not gain a new class of content still holds — which
      * is also why the draft is not moved onto [VaultFlowState], whose saver is opaque ids only.
      *
-     * The draft is discarded in exactly one place: after [VaultActions.onAdd] has taken the item.
-     * `removeState` before the composer leaves the composition drops the registry entry, and the
-     * dispose that follows then has nothing to save it under — so a kept item leaves no ghost of
-     * itself in the next composer, and nothing else clears it.
+     * ### The draft is dropped only once the row has landed
+     *
+     * "Keep this" used to remove the draft and pop to the vault in the same tap that handed the
+     * item to the host — *before* the SQLCipher transaction had run. When that transaction failed
+     * (a full disk is the ordinary case) the host recorded `AddFailure.NOT_WRITTEN` in a field no
+     * screen read, and the words were gone from the only place they had ever been. For "something
+     * someone sent you" that can be the one copy of a dead person's words.
+     *
+     * Now the tap only *asks*. The host answers on `VaultContent.add`: `Keeping` holds the button
+     * and keeps the composer on screen; `Kept` is the one and only event that drops the draft and
+     * leaves; `NotKept` leaves the draft exactly where it was, with a sentence under the button
+     * saying so. The draft-drop for `Kept` lives in [vaultScreens], above the back stack, so it
+     * happens even when this sheet has already been put down.
      *
      * What Close still does discard is a **picked photo**: `pickedPhoto` is a single slot on
      * `VaultContent` shared by all four flows, so keeping it across a close would show the photo
@@ -295,6 +348,18 @@ class VaultScreens internal constructor(
     @Composable
     override fun AddYourOwn(navigator: AppNavigator) {
         val kind = flow.composerKind
+        val outcome = content.add
+
+        // Kept: the row is committed and the draft has been dropped by `vaultScreens`. Now — and
+        // only now — the sheet leaves. The outcome object is what was captured at launch, so
+        // acknowledging it (which nulls `content.add`) cannot turn this into a stale pop later.
+        LaunchedEffect(outcome) {
+            if (outcome is AddOutcome.Kept) {
+                closeComposer()
+                navigator.popToHome()
+                actions.onAcknowledgeAdd()
+            }
+        }
 
         BackHandler(enabled = kind != null) { closeComposer() }
 
@@ -304,21 +369,18 @@ class VaultScreens internal constructor(
                 onClose = { navigator.pop() },
             )
         } else {
+            val mine = outcome?.takeIf { it.kind == kind }
             drafts.SaveableStateProvider(kind.name) {
                 ComposeItemScreen(
                     kind = kind,
                     pickedPhoto = content.pickedPhoto,
                     onChoosePhoto = { actions.onChoosePhoto(kind) },
                     onRemovePhoto = actions.onClearPickedPhoto,
-                    onSave = { item ->
-                        actions.onAdd(item)
-                        // The words are in the vault now; the draft of them is spent. This is the
-                        // only place a draft is dropped.
-                        drafts.removeState(kind.name)
-                        closeComposer()
-                        navigator.popToHome()
-                    },
+                    // Ask. The draft stays until the host says `Kept`.
+                    onSave = { item -> actions.onAdd(item) },
                     onClose = ::closeComposer,
+                    busy = mine is AddOutcome.Keeping,
+                    failure = (mine as? AddOutcome.NotKept)?.failure,
                 )
             }
         }
@@ -345,6 +407,9 @@ class VaultScreens internal constructor(
     private fun closeComposer() {
         flow.composerKind = null
         actions.onClearPickedPhoto()
+        // A failure the composer was showing belongs to the composer that was closed. The next
+        // one opens clean; a `Keeping` in flight is left alone, its answer still matters.
+        if (content.add is AddOutcome.NotKept) actions.onAcknowledgeAdd()
     }
 }
 
@@ -446,6 +511,13 @@ val LocalVaultActions = staticCompositionLocalOf { VaultActions() }
  * Resolving *which country's* list that is touches the disk and the telephony service, so it
  * happens off the main thread; the worldwide list stands in until it lands. See the comments
  * inside — this function is evaluated in the first composition, before the first frame.
+ *
+ * ## The draft is dropped here
+ *
+ * `VaultContent.add` becoming `Kept` is the one event that may discard a composer's draft, and
+ * it is handled at this level — above the back stack — rather than inside `AddYourOwn`, so it
+ * still happens when the owner put the sheet down while the write was in flight. Otherwise the
+ * next "A note" would open on the words of a note already in the vault, and be kept twice.
  */
 @Composable
 fun vaultScreens(
@@ -459,6 +531,18 @@ fun vaultScreens(
     // destination, so a half-written note survives the composer being closed, the add sheet being
     // popped, and the app being killed. See the KDoc on `VaultScreens.AddYourOwn`.
     val drafts = rememberSaveableStateHolder()
+
+    val outcome = content.add
+    LaunchedEffect(outcome) {
+        if (outcome is AddOutcome.Kept) {
+            drafts.removeState(outcome.kind.name)
+            // Acknowledged here as well as in `AddYourOwn`, because that sheet may already have
+            // been put down: a `Kept` nobody cleared would meet the next composer as it opened
+            // and close it on the spot. `AddYourOwn`'s own effect captured this same object at
+            // launch, so clearing it here cannot stop that sheet from leaving.
+            actions.onAcknowledgeAdd()
+        }
+    }
 
     val hostSuppliedCrisis = content.crisisResources.isNotEmpty()
 

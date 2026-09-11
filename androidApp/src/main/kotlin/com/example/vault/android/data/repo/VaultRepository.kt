@@ -37,6 +37,7 @@ import com.example.vault.shared.model.Timestamp
 import com.example.vault.shared.model.TombstoneReason
 import com.example.vault.shared.model.VaultId
 import com.example.vault.shared.model.Visibility
+import com.example.vault.shared.sync.ServerStamp
 import com.example.vault.shared.platform.Clock
 import com.example.vault.shared.platform.UuidGenerator
 import com.example.vault.shared.surfacing.SurfacingCandidate
@@ -190,7 +191,7 @@ class VaultRepository(
         now.flatMapLatest { instant ->
             db.itemQueries
                 .selectByAuthor(vaultId.value, personId.value, instant.epochMillis) { id, _, _, _,
-                    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ ->
+                    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ ->
                     ItemId(id)
                 }
                 .asFlow()
@@ -316,6 +317,7 @@ class VaultRepository(
     suspend fun setVisibility(itemId: ItemId, visibility: Visibility) = withContext(io) {
         val at = clock.now()
         db.transaction {
+            val observed = observedStampOf(itemId)
             db.itemQueries.setVisibility(visibility.wireName, itemId.value)
             outbox.enqueueChange(
                 itemVisibilityDelta(
@@ -324,6 +326,7 @@ class VaultRepository(
                     itemId = itemId,
                     visibility = visibility,
                     observedAt = at,
+                    observedStamp = observed,
                 ),
             )
         }
@@ -333,6 +336,7 @@ class VaultRepository(
     suspend fun setSurfaceableUnprompted(itemId: ItemId, surfaceable: Boolean) = withContext(io) {
         val at = clock.now()
         db.transaction {
+            val observed = observedStampOf(itemId)
             db.itemQueries.setConsentSurfaceable(surfaceable, itemId.value)
             outbox.enqueueChange(
                 itemSurfaceableDelta(
@@ -341,10 +345,27 @@ class VaultRepository(
                     itemId = itemId,
                     surfaceable = surfaceable,
                     observedAt = at,
+                    observedStamp = observed,
                 ),
             )
         }
     }
+
+    /**
+     * What a field delta on this row is made against: the server's `updated_at` for the row,
+     * verbatim, as the last pull delivered it. Read inside the same transaction as the delta, so
+     * the outbox row says exactly which version of the row the owner was looking at.
+     *
+     * Null for a row the server has never stamped — an item kept on this device that no pull has
+     * returned yet — and the push then falls back to the device clock, which is all it has. A
+     * stamp the local row holds that this build cannot parse is treated the same way rather than
+     * failing the owner's tap: the row was written by a pull, so this cannot happen, but "cannot"
+     * is not a reason to make a hide throw.
+     */
+    private fun observedStampOf(itemId: ItemId): ServerStamp? =
+        db.itemQueries.selectObservedStamp(itemId.value)
+            .executeAsOneOrNull()
+            ?.let { runCatching { ServerStamp.parse(it) }.getOrNull() }
 
     /**
      * The owner's own material — AddYourOwn.dc.html.
@@ -386,6 +407,9 @@ class VaultRepository(
                 consent_author_revocable = item.consent.authorRevocable,
                 consent_receipt_hash = item.consent.revocationReceiptHash,
                 updated_at = item.updatedAt.epochMillis,
+                // The server has never seen this row, so there is no stamp to carry. The pull
+                // that returns the accepted create fills it in.
+                updated_at_wire = null,
             )
             item.orderedMedia().forEach { ref ->
                 db.mediaQueries.upsertItemMedia(
@@ -538,7 +562,7 @@ class VaultRepository(
         now.flatMapLatest { instant ->
             db.itemQueries
                 .selectReadable(vaultId.value, instant.epochMillis) { id, _, _, _, _, _, _, _, _,
-                    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ ->
+                    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ ->
                     ItemId(id)
                 }
                 .asFlow()

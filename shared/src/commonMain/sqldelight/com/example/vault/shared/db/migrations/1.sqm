@@ -1,0 +1,13 @@
+-- Schema 1 -> 2. The server's cursor stamp, carried verbatim.
+--
+-- item.updated_at_wire is the row's `updated_at` exactly as the server wrote it, and
+-- outbox.observed_stamp is that value as it stood when the owner queued a field delta. Both are
+-- what `push_item_fields(p_observed_at)` compares against at microsecond precision; the INTEGER
+-- millisecond columns are lossy and a delta measured against one is STALE against its own row.
+--
+-- ALTER TABLE … ADD COLUMN appends, so both columns are declared LAST in their CREATE TABLE and
+-- the positional `SELECT *` mappers line up on a migrated database exactly as on a fresh one.
+-- Nothing here reads, rewrites or drops a row: a vault that opens at 3am must open with everything
+-- it had.
+ALTER TABLE item ADD COLUMN updated_at_wire TEXT;
+ALTER TABLE outbox ADD COLUMN observed_stamp TEXT;

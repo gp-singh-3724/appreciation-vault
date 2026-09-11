@@ -73,12 +73,20 @@ interface LocalWriter {
     fun applyTombstone(tombstone: Tombstone)
 
     /**
-     * Drops every cached row for the vault. Only after a `sync_epoch` bump or a purge horizon.
+     * Drops every cached row for the vault. Only after a `sync_epoch` bump or a purge horizon —
+     * and only in the same transaction that writes the complete replacement: [SyncSession] holds
+     * every page of a resync until the last one has arrived, so a reader sees the old vault or
+     * the new one and never the gap between.
      *
      * The `vault` row goes too (`clearVaultRow` in `Vault.sq`), and the resync re-delivers it.
      * Between the two, `prefs_unprompted_enabled` is back at its `0` default — nothing surfaces
      * unprompted until the owner's real preference has arrived again, which is the only safe
      * direction for that column to fail in.
+     *
+     * **What must survive:** anything the server has never held. The outbox — the owner's own
+     * unsent intent — and any media row this device created for a photo that has not been
+     * uploaded (`r2_key` under the `local:` prefix). A resync rebuilds the cache *from the
+     * server*; it must not take with it the only copy of something the server does not have.
      */
     fun clearVault(vaultId: VaultId)
 

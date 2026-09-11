@@ -173,11 +173,22 @@ sealed class DeltaTarget {
 }
 
 /**
- * One field, on one row, at one observed instant.
+ * One field, on one row, made against one version of that row.
  *
- * [observedAt] is the *client's* clock and is used only for last-writer-wins between two client
- * deltas on the same field. It is never a cursor stamp — the server allocates that under the
- * vault lock when it applies the delta.
+ * [observedStamp] is that version: the row's server `updated_at`, verbatim, as the last pull
+ * delivered it to the device the owner made the change on. It is what `push_item_fields`
+ * measures the delta against — a row the server has written *since* carries a later stamp, that
+ * write is a decision made after the owner's, and the push is refused as [PushRejection.STALE]
+ * rather than reverting it. Verbatim because the server compares its own value against itself:
+ * stamps are microsecond-precise and one rounded to the millisecond is stale against its own
+ * row, for ever. The server allocates the stamp under the vault lock; no client ever mints one.
+ *
+ * [observedAt] is the *device's* clock: the moment the owner made the change. It orders the
+ * outbox drain and it coalesces repeated changes to one field, and it is the fallback the
+ * transport measures the delta against **only** when no stamp is known — a row the server has
+ * never stamped, or an outbox row written before stamps were carried. A device clock is not a
+ * version: one that runs a minute behind would see every push refused, and one that runs ahead
+ * would override a decision made elsewhere after the owner's.
  */
 data class FieldDelta(
     val clientEventId: ClientEventId,
@@ -186,6 +197,7 @@ data class FieldDelta(
     val field: MutableField,
     val value: DeltaValue,
     val observedAt: Timestamp,
+    val observedStamp: ServerStamp? = null,
 ) {
     init {
         require(field.accepts(value)) { "delta value does not match field ${field.name}" }

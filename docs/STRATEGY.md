@@ -186,7 +186,8 @@ Ship exactly this. Nothing else.
 - Create a collection: recipient's name, birthday, a photo, a deadline.
 - Get a link. Share it wherever they already talk to people.
 - See who has written, nudge who has not.
-- Pay once, at the point of sending the reveal.
+- Pay once, when booking the reveal. Payment gates *scheduling*, not firing (§3): once the day
+  is set, the reveal happens whatever happens to the card.
 
 **Contributor** (web, no install — non-negotiable)
 - Open link → see who it's for → pick a prompt → write → optionally attach a photo → done.

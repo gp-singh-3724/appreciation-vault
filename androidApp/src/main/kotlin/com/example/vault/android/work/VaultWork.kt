@@ -1,15 +1,21 @@
 package com.example.vault.android.work
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import androidx.core.app.NotificationCompat
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.example.vault.R
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -27,6 +33,14 @@ import java.util.concurrent.TimeUnit
  * `setExpedited` needs a fallback for the case where the app has no expedited quota left — the
  * quota is per-app and finite. Dropping to a normal-priority request is the right fallback: it runs
  * a little later, which is a delay, not a failure.
+ *
+ * ### Expedited work on Android 8–11 is a foreground service, and it needs a notification
+ *
+ * On API 31+ an expedited request is an expedited job. On 26–30 WorkManager has no such thing and
+ * runs the worker inside a foreground service instead — for which it calls
+ * `getForegroundInfo()`, and the `CoroutineWorker` default **throws**. So on those versions every
+ * `syncNow` failed before `doWork` ran, silently, and the on-demand sync never existed. Both
+ * workers now hand back [foregroundInfo].
  */
 object VaultWork {
 
@@ -98,4 +112,55 @@ object VaultWork {
         manager.cancelUniqueWork(ON_DEMAND_SYNC)
         manager.cancelUniqueWork(MEDIA_PREFETCH)
     }
+
+    /**
+     * The notification a foreground-service run shows on Android 8–11.
+     *
+     * Quiet on purpose: low importance, no sound, no message content — the title is a sentence
+     * about the vault being kept current and nothing else, because a notification is a lock-screen
+     * surface (`TECH.md` §6). The channel is created here rather than at install time so a process
+     * WorkManager started on its own has it too.
+     *
+     * The two-argument [ForegroundInfo] is deliberate. WorkManager's `SystemForegroundService`
+     * declares no `foregroundServiceType`, and on API 29+ a type the manifest does not declare is
+     * an `IllegalArgumentException` at `startForeground`; the untyped form is the one that
+     * starts. API 34's requirement that a type be given does not reach this code: from API 31 an
+     * expedited request is a job and this method is never called.
+     */
+    fun foregroundInfo(context: Context): ForegroundInfo {
+        val app = context.applicationContext
+        val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, WorkCopy.channelName(), NotificationManager.IMPORTANCE_LOW)
+                .apply { setShowBadge(false) },
+        )
+        val notification = NotificationCompat.Builder(app, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(WorkCopy.syncTitle())
+            .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .build()
+        return ForegroundInfo(FOREGROUND_NOTIFICATION_ID, notification)
+    }
+
+    private const val CHANNEL_ID = "vault.sync"
+    private const val FOREGROUND_NOTIFICATION_ID = 0x5A1C
+}
+
+/**
+ * The one sentence the background work is allowed to say. English and Hindi, like `RevealCopy`;
+ * never a count and never a word of anything in the vault.
+ */
+internal object WorkCopy {
+
+    fun channelName(locale: Locale = Locale.getDefault()): String =
+        if (isHindi(locale)) "वॉल्ट को ताज़ा रखना" else "Keeping your vault current"
+
+    fun syncTitle(locale: Locale = Locale.getDefault()): String =
+        if (isHindi(locale)) "आपका वॉल्ट ताज़ा किया जा रहा है" else "Keeping your vault up to date"
+
+    private fun isHindi(locale: Locale): Boolean = locale.language == "hi"
 }

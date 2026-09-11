@@ -2,6 +2,7 @@ package com.example.vault.shared.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
  * The two-field scaffold, structured — never one `body_text` field.
@@ -128,6 +129,18 @@ data class Item(
      * cursor key; it is allocated under the vault row lock and is *not* `now()`.
      */
     @SerialName("updated_at") val updatedAt: Timestamp,
+
+    /**
+     * The same stamp, **as the server wrote it** — character for character. Null for a row the
+     * server has never stamped: an item the owner kept on this device that no pull has returned.
+     *
+     * [updatedAt] is milliseconds; a cursor stamp is microseconds. `push_item_fields` compares its
+     * `p_observed_at` against the row at full precision, so a field delta measured against the
+     * rounded value is stale against the very row it was made from, and the owner's hide is
+     * dropped. This is what a delta says it was made against. Not serialised: it is a cache
+     * carrier from the pull to the local row, never part of a create, an export or a fixture.
+     */
+    @Transient val updatedAtWire: String? = null,
 ) {
     /** Has the clock let this out yet? */
     fun isRevealedAt(now: Timestamp): Boolean {

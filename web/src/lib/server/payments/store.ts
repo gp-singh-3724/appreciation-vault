@@ -31,12 +31,14 @@
  *
  * ── Storage ──────────────────────────────────────────────────────────────
  *
- * A Cloudflare KV namespace bound as `AV_PAYMENTS` if present; an in-isolate map
- * otherwise. Detected, not required, for the same reason `idempotency.ts` does
- * it that way: adding the binding to `web/wrangler.jsonc` is not this area's to
- * make. Without the binding the dedupe is per-isolate, which still catches the
- * common case (a provider retrying within seconds onto a warm connection) and
- * the SQL guard catches the rest.
+ * A Cloudflare KV namespace bound as `AV_PAYMENTS`; an in-isolate map otherwise.
+ * The binding IS declared in `web/wrangler.jsonc` (with a placeholder id the
+ * owner replaces — docs/RELEASE.md §1.5), and `bindings.test.mts` fails if a
+ * binding this code reads is ever missing from that file. Detection rather than
+ * a hard requirement is for `wrangler dev` without resources, the same way
+ * `idempotency.ts` does it. Without the binding the dedupe is per-isolate, which
+ * still catches the common case (a provider retrying within seconds onto a warm
+ * connection) and the SQL guard catches the rest.
  */
 
 import { INITIAL_FACTS, type PaymentFacts, type PaymentState } from './state';
@@ -145,7 +147,13 @@ export function isKVLike(value: unknown): value is KVLike {
 }
 
 export class KvPaymentStore implements PaymentStore {
-	constructor(private readonly kv: KVLike) {}
+	// An explicit field rather than a constructor parameter property: node's
+	// strip-only TypeScript (`make web-test`) does not accept the latter, and
+	// this module is under test.
+	private readonly kv: KVLike;
+	constructor(kv: KVLike) {
+		this.kv = kv;
+	}
 
 	async hasSeenEvent(provider: ProviderId, eventId: string): Promise<boolean> {
 		try {

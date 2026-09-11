@@ -9,34 +9,39 @@
  *
  * The direct PUT means the server never saw the file. So before that object can
  * be attached to an item, something has to establish that it exists, that it is
- * the size it is allowed to be, and that it belongs to this collection. That is
- * this route: it reads the facts back from R2 over a signed HEAD and mints a
- * DESCRIPTOR — a short-lived signed statement of `{ r2_key, mime, byte_size }`.
+ * the size it is allowed to be, WHAT ITS BYTES ARE, and that it belongs to this
+ * collection. That is this route: it HEADs the object over a signed URL for
+ * its length, reads it back over a signed GET and hashes it (`verify.ts`), and
+ * mints a DESCRIPTOR — a short-lived signed statement of
+ * `{ r2_key, mime, byte_size, sha256 }`.
  *
- * `submit_contribution` inserts those three values into `media_object` by
- * reading them out of `p_media` jsonb; it has no way to tell a server-issued
- * value from a client-invented one. The signature is what supplies that
- * difference. Without it, a contributor could attach an arbitrary key — say one
- * belonging to another vault — to their own item and then read it back through
- * a grant.
+ * `submit_contribution` inserts the first three into `media_object` by reading
+ * them out of `p_media` jsonb; it has no way to tell a server-issued value from
+ * a client-invented one. The signature is what supplies that difference.
+ * Without it, a contributor could attach an arbitrary key — say one belonging
+ * to another vault — to their own item and then read it back through a grant.
  *
- * A committed object is NOT yet `media_state = 'uploaded'`: the row is created
- * `pending` by `submit_contribution`, and the constraint on `media_object`
- * requires a content hash before it can be promoted. That promotion is an
- * organizer- or worker-side step, and it is deliberately not reachable from an
- * unauthenticated route.
+ * The hash is what makes the row committable afterwards: `media_object` is
+ * created `pending` by `submit_contribution` and the constraint on it requires
+ * a content hash before it can be `uploaded`. `media_commit` (`commit.ts`)
+ * records the hash from this descriptor once the item exists — a hash the
+ * SERVER computed from the bytes, never one the uploader asserted.
  */
 
 import type { RequestHandler } from './$types';
 import { serverConfig } from '$lib/server/env';
 import { ApiError, bearerToken, handle, json, readJson, requireSameOrigin } from '$lib/server/http';
 import { log } from '$lib/log';
-import { headObject } from '$lib/server/media/r2';
+import { headObject, presign } from '$lib/server/media/r2';
 import { mintDescriptor, openUploadTicket } from '$lib/server/media/tickets';
+import { VerifyError, verifyObject } from '$lib/server/media/verify';
 import { MAX_MEDIA_BYTES, MediaCommitRequest } from '$lib/server/schemas';
 import { requireSession } from '$lib/server/session';
 
-export const POST: RequestHandler = ({ request, url, platform }) =>
+/** Long enough to read 12 MB back on a slow edge; a fresh URL per commit. */
+const READ_BACK_TTL_SECONDS = 120;
+
+export const POST: RequestHandler = ({ request, url, platform, fetch }) =>
 	handle('media.commit', async () => {
 		requireSameOrigin(request, url);
 
@@ -64,6 +69,23 @@ export const POST: RequestHandler = ({ request, url, platform }) =>
 			throw new ApiError('upload_invalid');
 		}
 
+		// The bytes themselves. What is hashed here is what gets committed.
+		const readBack = await presign(config.r2, {
+			method: 'GET',
+			key: ticket.key,
+			expiresInSeconds: READ_BACK_TTL_SECONDS
+		});
+		let verified;
+		try {
+			verified = await verifyObject(fetch, readBack, facts.byteSize, Math.min(ticket.max, MAX_MEDIA_BYTES));
+		} catch (error) {
+			log('warn', 'media.commit_unverified', {
+				collection_id: session.collectionId,
+				reason: error instanceof VerifyError ? error.reason : 'read_failed'
+			});
+			throw new ApiError('upload_invalid');
+		}
+
 		const media = await mintDescriptor(config, {
 			collectionId: session.collectionId,
 			key: ticket.key,
@@ -71,10 +93,11 @@ export const POST: RequestHandler = ({ request, url, platform }) =>
 			// whatever the uploader sent, and the ticket is what the server agreed
 			// to. `AllowedMediaMime` already constrained it at init.
 			mime: ticket.mime,
-			size: facts.byteSize
+			size: verified.byteSize,
+			contentHashHex: verified.contentHashHex
 		});
 
 		log('info', 'media.committed', { collection_id: session.collectionId });
 
-		return json({ media, byte_size: facts.byteSize, mime: ticket.mime });
+		return json({ media, byte_size: verified.byteSize, mime: ticket.mime });
 	});

@@ -72,7 +72,13 @@ export const RATE_LIMITS = {
 	/** Signed read grants. Cheap, but not free, and trivially scriptable. */
 	mediaGrant: { limit: 60, windowSeconds: 600 },
 	/** Author revocation by receipt. */
-	receipt: { limit: 10, windowSeconds: 600 }
+	receipt: { limit: 10, windowSeconds: 600 },
+	/**
+	 * Opening a reveal or web-vault link. Generous — a recipient re-reads, and a
+	 * family may pass one phone around — but a bound on how fast one address
+	 * can present tokens to the HMAC check.
+	 */
+	reveal: { limit: 60, windowSeconds: 600 }
 } as const satisfies Record<string, RateLimitRule>;
 
 interface Window {

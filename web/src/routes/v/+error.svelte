@@ -15,7 +15,19 @@
 	 * no red anything, no "oops". One sentence, in the same room as everything
 	 * else.
 	 */
+	import { page } from '$app/state';
 	import { m } from '$lib/paraglide/messages.js';
+	import { t } from '$lib/components/reveal/copy';
+
+	// 503 is "not right now" and 429 is "too many opens"; everything else is
+	// "not valid", identically. See r/+error.svelte.
+	const line = $derived(
+		page.status === 503
+			? t('link_not_right_now')
+			: page.status === 429
+				? t('link_too_many')
+				: m.link_not_valid()
+	);
 </script>
 
 <svelte:head>
@@ -23,7 +35,7 @@
 </svelte:head>
 
 <div class="screen">
-	<p class="line">{m.link_not_valid()}</p>
+	<p class="line">{line}</p>
 </div>
 
 <style>

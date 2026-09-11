@@ -8,11 +8,12 @@
 	import { DB_ANCHOR_ID, promptIdFromDb } from '$lib/components/contribute/anchors';
 	import { nudgeFor, type NudgeId } from '$lib/components/contribute/nudge';
 	import {
-		canSubmit,
 		clearDraft,
 		emptyDraft,
 		loadDraft,
-		saveDraft
+		saveDraft,
+		submitProblem,
+		type SubmitProblem
 	} from '$lib/components/contribute/draft';
 	import { workedExample } from '$lib/components/contribute/examples';
 
@@ -60,8 +61,13 @@
 	let store: Storage | null = $state(null);
 	let restored = $state(false);
 	let sending = $state(false);
-	/** Set only when the contributor presses send with nothing in the first box. */
-	let emptyWarning = $state(false);
+	/**
+	 * Set only when the contributor presses send and it cannot go: no anchor
+	 * chosen yet ('anchor'), or an anchor chosen and the first box blank
+	 * ('empty'). The sentence and the focus target follow the state — see
+	 * `submitProblem` in draft.ts for why the two are never conflated.
+	 */
+	let sendProblem = $state<SubmitProblem | null>(null);
 	/** The contributor's own timezone. Filled in on mount; empty on the server. */
 	let timezone = $state('');
 
@@ -204,7 +210,7 @@
 			bind:selected={draft.promptId}
 			onselect={(id) => {
 				draft.promptId = id;
-				emptyWarning = false;
+				sendProblem = null;
 			}}
 		/>
 		<noscript>
@@ -242,7 +248,7 @@
 				hint={field1.hint?.(name)}
 				bind:value={draft.whatHappened}
 				lines={4}
-				onchange={() => (emptyWarning = false)}
+				onchange={() => (sendProblem = null)}
 				onsettle={settle}
 			/>
 
@@ -289,7 +295,9 @@
 		<footer class="send">
 			<p class="coach">{m.contribute_coach({ name })}</p>
 
-			{#if emptyWarning || failure === 'empty'}
+			{#if sendProblem === 'anchor'}
+				<p class="problem" role="status" aria-live="polite">{m.contribute_start_hint()}</p>
+			{:else if sendProblem === 'empty' || failure === 'empty'}
 				<p class="problem" role="status" aria-live="polite">{m.contribute_error_empty()}</p>
 			{:else if failure === 'busy'}
 				<p class="problem" role="status" aria-live="polite">{m.contribute_error_busy()}</p>
@@ -305,18 +313,25 @@
 				submission, ever" — and a button that greys itself out is the most
 				common way that rule gets broken by accident.
 
-				The click handler below refuses only one thing: an empty first box,
-				which is the same 22023 `submit_contribution` raises. It is a check
+				The click handler below refuses only two things, and says which:
+				no anchor picked yet (so no boxes are open — focus goes to the
+				picker), or an empty first box, which is the same 22023
+				`submit_contribution` raises (focus goes to that box). It is a check
 				for "is there anything here", not for whether it is good enough.
 			-->
 			<button
 				type="submit"
 				class="primary"
 				onclick={(event) => {
-					if (canSubmit($state.snapshot(draft))) return;
+					const problem = submitProblem($state.snapshot(draft));
+					if (problem === null) return;
 					event.preventDefault();
-					emptyWarning = true;
-					document.getElementById('what-happened')?.focus();
+					sendProblem = problem;
+					const target =
+						problem === 'anchor'
+							? document.querySelector<HTMLInputElement>('input[name="prompt_id"]')
+							: document.getElementById('what-happened');
+					target?.focus();
 				}}
 			>
 				{sending ? m.contribute_submit_sending() : m.contribute_submit({ name })}

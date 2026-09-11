@@ -87,17 +87,34 @@ describe('the reveal path never consults payment state', () => {
 		}
 	});
 
-	it('the reveal job handler in the worker reads no payment state', () => {
-		const source = stripTsComments(read('worker/src/jobs/reveal.ts'));
+	it('app.run_job dispatches a reveal without consulting payment state', () => {
+		// The database runs the reveal itself (0004 run_job -> execute_reveal). A
+		// payment predicate on the dispatch would be the same bug, one layer in.
+		const body = functionBody(scheduler, 'app.run_job');
 		for (const token of PAYMENT_TOKENS) {
-			expect(source).not.toContain(token);
+			expect(body).not.toContain(token);
 		}
 	});
 
-	it('the job runner reads no payment state', () => {
-		const source = stripTsComments(read('worker/src/jobs/runner.ts'));
+	it('the worker-facing wrapper and the worker itself read no payment state', () => {
+		// The worker's whole reveal path is: cron -> handlers.ts -> scheduler-tick.ts
+		// -> public.scheduler_tick (0007) -> app.tick. Nothing else in the worker
+		// touches a job, so these three files are the entire surface a payment
+		// check could be smuggled into on this side of the wire.
+		const wrapper = stripSqlComments(read('supabase/migrations/0007_worker_rpc_surface.sql'));
 		for (const token of PAYMENT_TOKENS) {
-			expect(source).not.toContain(token);
+			expect(wrapper).not.toContain(token);
+		}
+		for (const file of [
+			'worker/src/index.ts',
+			'worker/src/handlers.ts',
+			'worker/src/db/scheduler-tick.ts',
+			'worker/src/db/client.ts'
+		]) {
+			const source = stripTsComments(read(file));
+			for (const token of PAYMENT_TOKENS) {
+				expect(source, file).not.toContain(token);
+			}
 		}
 	});
 });

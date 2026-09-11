@@ -12,25 +12,29 @@ Four modules, byte-identical to their canonical copies in `worker/src/crypto/`:
 `worker/src/crypto/parity.test.ts` reads these files off disk and fails if a byte
 differs from the worker copy. Change one, change the other, in the same commit.
 
-## Why nothing here is wired up yet, and why that is correct
+## Where it is wired up, and what confines it
 
-`env.ts` in this directory's parent is emphatic that the web app holds the
-**anon** key and never the service-role key:
+`env.ts` in this directory's parent is emphatic that the contributor flow holds
+the **anon** key and never the service-role key:
 
 > The service role key bypasses RLS entirely. Putting it in an edge worker that
 > serves an unauthenticated link would mean one request-handling mistake stands
 > between a stranger and every message in every vault.
 
-Every function in `0006_envelope_encryption.sql` is `service_role`-only. So this
-app **cannot reach key material today, by design**, and that is not a gap to
-close casually — it is the reason the contributor flow is safe to expose.
+That is still true of `serverConfig()`, and of everything under `/c` and
+`/api/contribute`. The consumer `TECH.md` §6.2 names — the **read-only web vault
+for iPhone recipients**, and the reveal it opens from — now exists at
+`$lib/server/reveal/*`, and it is the authenticated surface this file said it
+would need: a signed recipient capability (`reveal/token.ts`), rows through
+`open_for_export()` as `service_role` (`reveal/store.ts`, over
+`$lib/server/service_role.ts`, which restricts RPC names to a closed union and
+refuses any table projection naming a content column), and bodies opened
+server-side through `envelope.ts` and `vault-keys.ts` — this exact format, not a
+second one (`reveal/open.ts`).
 
-The modules are here for the consumer that `TECH.md` §6.2 already names: the
-**read-only web vault for iPhone recipients**, which has no local corpus and
-therefore has to open bodies server-side. When that is built it must use this
-exact envelope format, not a second one, and it will need its own authenticated
-surface — a separate route with its own secret, or a call through the worker —
-rather than the anon key this app carries now.
+A row that will not open — no live key, a wrong AAD, a KMS wrapper that is still
+the stub — refuses the whole render as "not right now". It never renders a reveal
+one card short (`reveal/source.ts`, rule 3).
 
 ## What this does not do
 

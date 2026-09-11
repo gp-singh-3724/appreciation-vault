@@ -1,6 +1,6 @@
 package com.example.vault
 
-import android.graphics.BitmapFactory
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -13,8 +13,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.intl.Locale
 import com.example.vault.android.data.db.VaultItem
 import com.example.vault.android.data.db.VaultPhoto
@@ -22,8 +21,11 @@ import com.example.vault.android.data.media.StagedPhoto
 import com.example.vault.android.data.repo.Contributor
 import com.example.vault.android.data.repo.VaultRepository
 import com.example.vault.android.media.OwnerPhotos
+import com.example.vault.android.ui.copy.VaultCopy
+import com.example.vault.android.ui.model.AddOutcome
 import com.example.vault.android.ui.model.NewItem
 import com.example.vault.android.ui.model.OccurredOn
+import com.example.vault.android.ui.model.PendingReveal
 import com.example.vault.android.ui.model.PersonRow
 import com.example.vault.android.ui.model.PhotoRef
 import com.example.vault.android.ui.model.ReaderCard
@@ -31,6 +33,9 @@ import com.example.vault.android.ui.model.ReaderThread
 import com.example.vault.android.ui.model.VaultActions
 import com.example.vault.android.ui.model.VaultContent
 import com.example.vault.android.ui.model.Voices
+import com.example.vault.android.ui.reveal.RevealMessage
+import com.example.vault.android.ui.reveal.RevealPayload
+import com.example.vault.shared.db.VaultDatabase
 import com.example.vault.shared.model.Consent
 import com.example.vault.shared.model.Item
 import com.example.vault.shared.model.ItemBody
@@ -55,9 +60,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 /**
  * The host: the vault as the screens want it.
@@ -89,6 +97,10 @@ class AppVaultHost internal constructor(
     private val scope: CoroutineScope,
     private val clock: Clock = systemClock(),
     private val uuids: UuidGenerator = systemUuidGenerator(),
+    /** Collection and person rows, for the reveal. Null when there is no vault open. */
+    private val reveals: RevealSource? = null,
+    /** Which collections this device has already ceremonied. */
+    private val revealLedger: RevealLedger = InMemoryRevealLedger(),
 ) {
 
     /**
@@ -121,12 +133,21 @@ class AppVaultHost internal constructor(
      * amount of care further down can make a silent write honest. So the fact is published here,
      * `add` refuses to write an item the failure has emptied, and [acknowledge] clears it.
      *
-     * It is state on the host rather than a field on `VaultContent` because that type belongs to
-     * the screens' own module. Rendering it is one line in whatever surface the composer uses for
-     * an error; until that line exists this is at least a fact the app holds rather than one it
-     * threw away.
+     * The screens read it through [addOutcome], which carries the same fact together with the
+     * one that matters more: whether the row landed at all.
      */
     var addFailure: AddFailure? by mutableStateOf(null)
+        private set
+
+    /**
+     * The last "Keep this", from the tap to the commit.
+     *
+     * Published synchronously as [AddOutcome.Keeping] inside [add], before anything suspends, so
+     * the composer that called it sees the button held on its very next frame; then
+     * [AddOutcome.Kept] or [AddOutcome.NotKept] when the transaction has actually finished. The
+     * composer drops its draft **only** on `Kept`. It used to drop it on the tap.
+     */
+    var addOutcome: AddOutcome? by mutableStateOf(null)
         private set
 
     /** The owner has been told. */
@@ -134,10 +155,24 @@ class AppVaultHost internal constructor(
         addFailure = null
     }
 
+    /** The screens have acted on [addOutcome]. */
+    fun acknowledgeAdd() {
+        addOutcome = null
+    }
+
     private var contributors by mutableStateOf<List<Contributor>>(emptyList())
     private var archivedAuthors by mutableStateOf<Set<String>>(emptySet())
     private var thread by mutableStateOf<ReaderThread?>(null)
     private var picked by mutableStateOf<PhotoRef?>(null)
+
+    /**
+     * A reveal this device has not yet ceremonied, assembled from synced rows.
+     *
+     * Set by [detectReveal] the first time readable items from a collection arrive whose
+     * `revealed_at` has fired and whose id is not in the [revealLedger]. Cleared by [revealDone].
+     */
+    var pendingReveal: PendingReveal? by mutableStateOf(null)
+        private set
 
     /**
      * The bytes behind [picked], already compressed and already in the staging area.
@@ -180,6 +215,8 @@ class AppVaultHost internal constructor(
             // put a second copy of a helpline directory in the app.
             crisisResources = emptyList(),
             pickedPhoto = picked,
+            add = addOutcome,
+            reveal = pendingReveal,
         )
 
     /**
@@ -188,6 +225,11 @@ class AppVaultHost internal constructor(
      * Returns with [load] still [VaultLoad.UNKNOWN] when there is no repository, which is the
      * honest answer: no vault is open, so nothing has been read. That is the state a cold start
      * spends its first second or two in.
+     *
+     * Each collector is guarded on its own: a query that throws — a database closed under the
+     * app, a disk that filled between two reads — takes that one stream down and nothing else.
+     * Before the guard, the throw escaped the `LaunchedEffect` that runs this and took the
+     * composition with it, which on a screen whose job is to still be there is the wrong trade.
      */
     suspend fun observe() {
         val repo = repository ?: return
@@ -198,16 +240,32 @@ class AppVaultHost internal constructor(
             // screen before the vault it writes into is open.
             launch { runCatching { photos?.sweep() } }
             launch {
-                repo.hasContent.collect {
+                guarded(repo.hasContent) {
                     load = if (it) VaultLoad.HAS_ITEMS else VaultLoad.EMPTY
                 }
             }
-            launch { repo.contributors.collect { contributors = it } }
+            launch { guarded(repo.contributors) { contributors = it } }
             launch {
-                repo.archived.collect { items ->
+                guarded(repo.archived) { items ->
                     archivedAuthors = items.mapNotNull { it.authorPersonId?.value }.toSet()
                 }
             }
+            launch {
+                guarded(repo.readingOrder) { ids ->
+                    readable = ids
+                    detectReveal()
+                }
+            }
+        }
+    }
+
+    private suspend fun <T> guarded(flow: Flow<T>, onEach: suspend (T) -> Unit) {
+        try {
+            flow.collect { onEach(it) }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (@Suppress("TooGenericExceptionCaught") _: Throwable) {
+            runCatching { android.util.Log.w(LOG_TAG, "vault_read_failed") }
         }
     }
 
@@ -253,6 +311,12 @@ class AppVaultHost internal constructor(
     /**
      * One person's words, newest first — the order `selectByAuthor` reads them in. Still one card
      * on screen at a time: a thread of several is a person read end to end, not a feed.
+     *
+     * **No pixels are decoded here.** A card carries the path to its photograph, and the reader
+     * decodes the one on screen and its neighbours at card width (`ui.support.PhotoDecoder`).
+     * This used to decode every photograph of the person up front, at up to 2048px, ARGB — twenty
+     * items was 150–250MB, which is what `lmkd` kills a budget phone's foreground app for. At the
+     * 3am read, of the one person the owner most wanted to hear from.
      */
     fun readPerson(personId: PersonId) {
         val repo = repository ?: return
@@ -267,6 +331,121 @@ class AppVaultHost internal constructor(
     fun recordOutcome(itemId: ItemId, outcome: SurfacingOutcome) {
         val repo = repository ?: return
         scope.launch { repo.recordSurfaced(itemId, SurfacingChannel.IN_APP, outcome) }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // The reveal
+    // ---------------------------------------------------------------------------------------
+
+    /** The readable ids as of the last emission, kept so [detectReveal] can run again after a done. */
+    private var readable: List<ItemId> = emptyList()
+
+    /** Items looked at and found not to be waiting on anything. Never re-read. */
+    private val inspected = HashSet<String>()
+
+    /** Collections offered in this process, so a done reveal is not re-offered before the ledger lands. */
+    private val offered = HashSet<String>()
+
+    /**
+     * Synced items carrying a `revealed_at` this device has not yet ceremonied become a
+     * [PendingReveal] — once per collection, ever, on this device.
+     *
+     * Two facts decide it, and both are already true of every id in [readable]: the organizer
+     * approved the item and the clock has passed its `revealed_at` (`selectReadable` filters on
+     * exactly those — `FEATURES.md` §4.6 puts moderation before the reveal, and this reads that
+     * order rather than re-deciding it). What is added here is the third: the [revealLedger] says
+     * this device has not shown the ceremony for the collection yet.
+     *
+     * An item whose collection row has not arrived is left uninspected rather than skipped: the
+     * row comes on a later page, and an item marked "seen" before it did would be a ceremony that
+     * never happens.
+     */
+    private suspend fun detectReveal() {
+        val repo = repository ?: return
+        val source = reveals ?: return
+        if (pendingReveal != null) return
+
+        val candidates = LinkedHashMap<String, MutableList<VaultItem>>()
+        for (id in readable) {
+            if (id.value in inspected) continue
+            val item = repo.item(id).first() ?: continue
+            val collectionId = item.collectionId?.value
+            if (collectionId == null || item.revealedAt == null) {
+                inspected += id.value
+                continue
+            }
+            if (collectionId in offered || revealLedger.seen(collectionId)) {
+                inspected += id.value
+                continue
+            }
+            candidates.getOrPut(collectionId) { mutableListOf() } += item
+        }
+
+        for ((collectionId, items) in candidates) {
+            val collection = source.collection(collectionId) ?: continue
+            val payload = payloadFor(collection, items, source)
+            items.forEach { inspected += it.id.value }
+            offered += collectionId
+            pendingReveal = PendingReveal(collectionId = collectionId, payload = payload)
+            return
+        }
+    }
+
+    /** The reader broke the seal. The ceremony has happened; it will not be offered again. */
+    fun revealOpened(collectionId: String) {
+        offered += collectionId
+        revealLedger.markSeen(collectionId)
+    }
+
+    /** The reader left the ceremony. The invitation is spent, and the next one may be found. */
+    fun revealDone(collectionId: String) {
+        offered += collectionId
+        revealLedger.markSeen(collectionId)
+        if (pendingReveal?.collectionId == collectionId) pendingReveal = null
+        scope.launch { detectReveal() }
+    }
+
+    private suspend fun payloadFor(
+        collection: RevealCollection,
+        items: List<VaultItem>,
+        source: RevealSource,
+    ): RevealPayload {
+        val recipient = source.personName(collection.recipientPersonId)
+            ?: ownerPersonId?.let { source.personName(it) }
+            .orEmpty()
+
+        // Who wrote, in words. A name per author; an author with no name is still one person.
+        val authors = LinkedHashMap<String, String?>()
+        items.forEach { item ->
+            val key = item.authorPersonId?.value ?: "anonymous:${item.id.value}"
+            authors.putIfAbsent(key, item.authorDisplayName)
+        }
+        val named = authors.values.filterNotNull().distinct().take(NAMED_CONTRIBUTORS)
+        val others = (authors.size - named.size).coerceAtLeast(0)
+
+        val messages = items.map { item ->
+            RevealMessage(
+                itemId = item.id,
+                whatHappened = item.whatHappened.orEmpty(),
+                whyItMattered = item.whyItMattered.orEmpty(),
+                bodyLang = item.bodyLang,
+                authorName = item.authorDisplayName,
+                dateLabel = item.eventDate?.let {
+                    VaultCopy.occurredLabel(OccurredOn(it, item.eventDatePrecision))
+                },
+                photo = repository?.photos(item.id)?.first()?.firstOrNull()?.let { photoRef(it) },
+            )
+        }
+
+        return RevealPayload(
+            recipientName = recipient,
+            occasion = collection.occasion,
+            occasionDateLabel = occasionLabel(collection.revealLocalDate),
+            namedContributors = named,
+            otherContributors = others,
+            messages = messages,
+            alreadyOpened = false,
+        )
     }
 
     // ---------------------------------------------------------------------------------------
@@ -308,10 +487,14 @@ class AppVaultHost internal constructor(
      * So the three lines that clear the composer's photo are deliberately **outside** the launch:
      * `add` takes the staged photo out of [staged] the moment it is called, a [clearPickedPhoto]
      * arriving one line later finds nothing to drop, and there is no longer a window in which two
-     * owners of the same bytes exist. Awaiting the write before navigating would also have closed
-     * *this* window, but only
-     * this one — the invariant that matters is that a staged blob has exactly one owner at a time,
-     * and it is enforced here rather than by the order the screens happen to call things in.
+     * owners of the same bytes exist.
+     *
+     * ### The composer waits for this
+     *
+     * [addOutcome] is `Keeping` from the first line of this method and becomes `Kept` or
+     * `NotKept` on the last line of the coroutine. The composer keeps its draft on screen until it
+     * sees `Kept`, and the draft is the only copy of the words until then — for "something someone
+     * sent you", possibly the only copy anywhere.
      *
      * ### A failure to keep the photo is not swallowed
      *
@@ -326,8 +509,15 @@ class AppVaultHost internal constructor(
      * [AddFailure.NOT_WRITTEN] and [VaultWriteScope].
      */
     fun add(item: NewItem) {
-        val repo = repository ?: return
-        val vault = vaultId ?: return
+        val repo = repository
+        val vault = vaultId
+        if (repo == null || vault == null) {
+            // No vault is open. Nothing can be written, and the composer must be told rather
+            // than left holding a draft it believes is on its way.
+            addOutcome = AddOutcome.NotKept(item.kind, AddFailure.NOT_WRITTEN)
+            publish(AddFailure.NOT_WRITTEN)
+            return
+        }
         val keeper = photos
 
         // The photo the composer is actually holding, not merely the last one picked. They differ
@@ -339,6 +529,7 @@ class AppVaultHost internal constructor(
         staged = null
         picked = null
         addFailure = null
+        addOutcome = AddOutcome.Keeping(item.kind)
 
         scope.launch {
             // Anything staged that this item did not take is bytes nothing references.
@@ -370,13 +561,9 @@ class AppVaultHost internal constructor(
                 // card carrying one attribution line, which is what the owner saw when the race
                 // above ate the picture. The vault does not keep those, and the composer is told
                 // which of the two reasons it was.
-                publish(
-                    if (lostPhoto) {
-                        AddFailure.NOTHING_KEPT_PHOTO_LOST
-                    } else {
-                        AddFailure.NOTHING_KEPT_EMPTY
-                    },
-                )
+                val why = if (lostPhoto) AddFailure.NOTHING_KEPT_PHOTO_LOST else AddFailure.NOTHING_KEPT_EMPTY
+                publish(why)
+                addOutcome = AddOutcome.NotKept(item.kind, why)
                 return@launch
             }
             // Said before the row lands, so nothing can claim the photo was kept.
@@ -399,10 +586,14 @@ class AppVaultHost internal constructor(
                     item.attributedTo?.let { repo.localContributorNamed(it) }
                 }
                 repo.addOwnItem(newItem(item, vault, itemId, media, author))
+                // Only now. The row is committed, the outbox entry is beside it, and the draft is
+                // no longer the only copy.
+                addOutcome = AddOutcome.Kept(item.kind, photoLost = lostPhoto)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
                 publish(AddFailure.NOT_WRITTEN)
+                addOutcome = AddOutcome.NotKept(item.kind, AddFailure.NOT_WRITTEN)
             }
         }
     }
@@ -451,6 +642,9 @@ class AppVaultHost internal constructor(
      * JVM: everything above it is `android.net.Uri` and `android.graphics`, and everything below it
      * — the ownership rules that lost three photographs in four — is ordinary Kotlin. See
      * `AppVaultHostPhotoTest`.
+     *
+     * The preview is drawn from the staged file by path, at the composer's width, the same way
+     * the reader draws a card: no bitmap is decoded here.
      */
     internal suspend fun adoptStaged(next: StagedPhoto?) {
         val previous = staged
@@ -464,8 +658,9 @@ class AppVaultHost internal constructor(
         picked = PhotoRef(
             mediaId = next.mediaId,
             aspectRatio = next.aspectRatio,
-            bitmap = withContext(Dispatchers.IO) { decodeFile(next.path) },
+            bitmap = null,
             description = PHOTO_DESCRIPTION,
+            localPath = next.path,
         )
     }
 
@@ -567,15 +762,22 @@ class AppVaultHost internal constructor(
         )
     }
 
-    private suspend fun photoRef(photo: VaultPhoto): PhotoRef {
-        val path = photo.localPath
-        val bitmap = if (path == null) null else withContext(Dispatchers.IO) { decodeFile(path) }
+    /**
+     * A photograph as a reference: its shape now, its pixels when a frame asks.
+     *
+     * The ratio comes from the stored dimensions so the frame reserves the right box before a
+     * byte is read. A row with no dimensions falls back to the widest frame the reader allows;
+     * the bitmap, once decoded, is fitted rather than cropped, so a wrong guess costs some
+     * placeholder, never a face.
+     */
+    private fun photoRef(photo: VaultPhoto): PhotoRef {
         val ratio = photo.widthPx?.toFloat()?.div(photo.heightPx?.takeIf { it > 0 } ?: 1)
         return PhotoRef(
             mediaId = photo.id,
-            aspectRatio = ratio ?: bitmap?.let { it.width.toFloat() / it.height } ?: 1f,
-            bitmap = bitmap,
+            aspectRatio = ratio ?: 1f,
+            bitmap = null,
             description = PHOTO_DESCRIPTION,
+            localPath = photo.localPath,
         )
     }
 
@@ -631,6 +833,14 @@ class AppVaultHost internal constructor(
 
         /** The app's one log tag, as `ExportLog` uses it. Never carries free text. */
         const val LOG_TAG = "vault"
+
+        /** `RevealCopy.sealedLine` names up to three; the rest are a word. */
+        const val NAMED_CONTRIBUTORS = 3
+
+        /** "14 March" — the day and the month, in the reader's language. Never a year. */
+        fun occasionLabel(isoDate: String): String? = runCatching {
+            LocalDate.parse(isoDate).format(DateTimeFormatter.ofPattern("d MMMM"))
+        }.getOrNull()
     }
 }
 
@@ -703,6 +913,92 @@ internal class OwnerPickedPhotos(private val photos: OwnerPhotos) : PickedPhotos
     }
 }
 
+// ── The reveal's two seams ───────────────────────────────────────────────────────────────────
+
+/** The collection row, as the ceremony needs it. */
+data class RevealCollection(
+    val id: String,
+    val occasion: String,
+    val recipientPersonId: PersonId,
+    /** ISO `yyyy-MM-dd`, the day the reveal was meant for. */
+    val revealLocalDate: String,
+)
+
+/**
+ * The rows the reveal reads that `VaultRepository` does not expose: the collection and the
+ * recipient's name. Suspending, because the implementation is a database read.
+ */
+interface RevealSource {
+    suspend fun collection(id: String): RevealCollection?
+    suspend fun personName(id: PersonId): String?
+}
+
+/** [RevealSource] over the open vault. */
+internal class DbRevealSource(private val db: VaultDatabase) : RevealSource {
+
+    override suspend fun collection(id: String): RevealCollection? = withContext(Dispatchers.IO) {
+        db.collectionQueries.selectCollection(id).executeAsOneOrNull()?.let { row ->
+            RevealCollection(
+                id = row.id,
+                occasion = row.occasion,
+                recipientPersonId = PersonId(row.recipient_person_id),
+                revealLocalDate = row.reveal_local_date,
+            )
+        }
+    }
+
+    override suspend fun personName(id: PersonId): String? = withContext(Dispatchers.IO) {
+        db.partyQueries.selectPerson(id.value).executeAsOneOrNull()?.display_name
+    }
+}
+
+/**
+ * Which collections this device has shown the ceremony for.
+ *
+ * Per device and per collection, persisted: the ceremony happens once (`ceremony.json`'s
+ * `occasions.revisit`), and "once" has to survive a process death between the seal breaking and
+ * the stack settling. Marked the moment the seal breaks, not when the stack settles — a reader
+ * who is interrupted mid-ceremony has still had it.
+ */
+interface RevealLedger {
+    fun seen(collectionId: String): Boolean
+    fun markSeen(collectionId: String)
+}
+
+/** The ledger on a device: a string set in its own preferences file. Ids only, never content. */
+class PrefsRevealLedger(context: Context) : RevealLedger {
+
+    private val app = context.applicationContext
+
+    // Lazy, because this object is made in the first composition and `getSharedPreferences` is a
+    // synchronous disk read on first touch (`TECH.md` C1). The first read happens from the
+    // detection, after the vault is open and long after the first frame.
+    private val prefs by lazy { app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+
+    override fun seen(collectionId: String): Boolean =
+        prefs.getStringSet(KEY_SEEN, emptySet())?.contains(collectionId) == true
+
+    override fun markSeen(collectionId: String) {
+        val current = prefs.getStringSet(KEY_SEEN, emptySet()).orEmpty()
+        if (collectionId in current) return
+        prefs.edit().putStringSet(KEY_SEEN, current + collectionId).commit()
+    }
+
+    companion object {
+        const val PREFS_NAME: String = "vault.reveal"
+        private const val KEY_SEEN = "seen"
+    }
+}
+
+/** The ledger with no disk behind it: a host with no vault, and every JVM test. */
+class InMemoryRevealLedger : RevealLedger {
+    private val seen = HashSet<String>()
+    override fun seen(collectionId: String): Boolean = collectionId in seen
+    override fun markSeen(collectionId: String) {
+        seen += collectionId
+    }
+}
+
 /**
  * Whether the vault has been read yet, and what was found. See [AppVaultHost.load].
  *
@@ -728,41 +1024,6 @@ enum class VaultLoad {
     HAS_ITEMS,
 }
 
-// ── Bitmaps ──────────────────────────────────────────────────────────────────────────────────
-//
-// Hand-rolled rather than an image-loading library. This decodes exactly one thing — a file on
-// disk, written either by the prefetcher or by the owner's own staged photo — into a Compose
-// ImageBitmap with no cache, no disk layer and no lifecycle of its own. That is a dozen lines
-// against a dependency the rest of the app does not need. The `content://` side is gone: a picked
-// image is decoded and re-encoded by `media.PhotoEncoder` now, which is what strips its EXIF.
-
-private const val MAX_EDGE_PX = 2048
-
-private fun sampleSize(width: Int, height: Int): Int {
-    var sample = 1
-    while (width / sample > MAX_EDGE_PX || height / sample > MAX_EDGE_PX) sample *= 2
-    return sample
-}
-
-/**
- * A file on disk as a bitmap, or null.
- *
- * Wholly inside a `runCatching`: a decode failure is a photo the reader draws as the warm
- * placeholder (`DESIGN.md` §10), never a crash, and `android.graphics` is a throwing stub on the
- * JVM — which is what would otherwise make [AppVaultHost.adoptStaged] untestable off a device.
- */
-private fun decodeFile(path: String): ImageBitmap? = runCatching { decodeFileOrThrow(path) }
-    .getOrNull()
-
-private fun decodeFileOrThrow(path: String): ImageBitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    runCatching { BitmapFactory.decodeFile(path, bounds) }
-    val options = BitmapFactory.Options().apply {
-        inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight)
-    }
-    return runCatching { BitmapFactory.decodeFile(path, options)?.asImageBitmap() }.getOrNull()
-}
-
 /**
  * The host for this composition, rebuilt when the vault behind it opens.
  *
@@ -773,6 +1034,7 @@ private fun decodeFileOrThrow(path: String): ImageBitmap? {
  */
 @Composable
 fun rememberAppVaultHost(session: AppSession): AppVaultHost {
+    val context = LocalContext.current
     val graph = session.vault
     val identity = session.identity
     // `androidx.compose.ui.text.intl.Locale.current`, not `java.util.Locale.getDefault()`. The
@@ -780,6 +1042,8 @@ fun rememberAppVaultHost(session: AppSession): AppVaultHost {
     // keeps stamping `body_lang` with the old tag, and `TECH.md` §3.1 makes i18n a day-one
     // property rather than a retrofit. This one is a composition local, so the host is rebuilt.
     val language = LanguageTag(Locale.current.toLanguageTag())
+
+    val ledger = remember(context) { PrefsRevealLedger(context) }
 
     val host = remember(graph, identity) {
         AppVaultHost(
@@ -789,6 +1053,8 @@ fun rememberAppVaultHost(session: AppSession): AppVaultHost {
             ownerPersonId = identity?.personId,
             bodyLang = language,
             scope = VaultWriteScope.scope,
+            reveals = graph?.database?.let(::DbRevealSource),
+            revealLedger = ledger,
         )
     }
 
@@ -858,6 +1124,9 @@ fun rememberAppVaultActions(host: AppVaultHost): VaultActions {
             // supplies no resources of its own — which it does not, on purpose.
             onCrisisResource = {},
             onSurfacingOutcome = host::recordOutcome,
+            onAcknowledgeAdd = host::acknowledgeAdd,
+            onRevealOpened = host::revealOpened,
+            onRevealDone = host::revealDone,
         )
     }
 }

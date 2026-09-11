@@ -26,6 +26,12 @@ import com.example.vault.android.ui.people.PeopleScreen
 import com.example.vault.android.ui.people.PersonControlsScreen
 import com.example.vault.android.ui.preview.Fixtures
 import com.example.vault.android.ui.reader.ReaderScreen
+import com.example.vault.android.ui.reveal.RevealMessage
+import com.example.vault.android.ui.reveal.RevealPayload
+import com.example.vault.android.ui.reveal.RevealScreen
+import com.example.vault.android.ui.unavailable.VaultUnavailableScreen
+import com.example.vault.shared.model.ItemId
+import com.example.vault.shared.model.LanguageTag
 
 /**
  * One rendering of one screen, named, so a failure says which screen it was.
@@ -40,6 +46,10 @@ class Surface(val name: String, val content: @Composable () -> Unit)
 /**
  * Every screen this build actually ships, in its most loaded state.
  *
+ * The **reveal** is here now that `VaultScreens.Reveal` renders it, at its sealed step — three
+ * names and "three others" in words, the artboard's own line — and so is the **vault-unavailable**
+ * face, which is the one screen that has to hold up on the night the vault would not open.
+ *
  * **Most loaded on purpose.** A count appears where there is something to count and a layout
  * clips where there is something to clip, so the empty renderings prove nothing: the fixtures
  * used here are the populated ones — six voices, a four-card thread including the Devanagari card
@@ -49,9 +59,6 @@ class Surface(val name: String, val content: @Composable () -> Unit)
  * **What is not here, and why.** Three things, named rather than left for a reader to discover,
  * because a list that claims to be complete is worth nothing if its gaps are invisible:
  *
- *  - The **reveal**, because it is not built — `VaultScreens.Reveal` delegates to
- *    `UnwiredScreens`. Listing a placeholder here would be asserting the constitution against a
- *    screen that says "Not built yet".
  *  - **`ExportScreen`**, which is written and translated but which nothing navigates to yet:
  *    `AppScreens` has no export destination and `grep` finds no caller. It belongs here the day
  *    a route reaches it, and not before — a screen no build can reach is not a screen this build
@@ -159,6 +166,20 @@ fun builtSurfaces(): List<Surface> = listOf(
     Surface("AddYourOwn") {
         AddYourOwnScreen(onChoose = {}, onClose = {})
     },
+    // The one place expressive design is correct (`DESIGN.md` §7) — and the one screen most
+    // tempted to say "6 messages". Sealed, with the contributors named in words.
+    Surface("Reveal") {
+        RevealScreen(payload = revealPayload)
+    },
+    // The vault would not open. Still reaches the crisis resources; still offers a copy.
+    Surface("VaultUnavailable") {
+        VaultUnavailableScreen(
+            failure = VaultOpenFailure.KEY_UNAVAILABLE,
+            onTryAgain = {},
+            onOpenCrisis = {},
+            onExport = {},
+        )
+    },
 ) + AddKind.entries.map { kind ->
     // All four composers. They are one composable with four label sets, and the label sets are
     // exactly what a 200% scale has to fit.
@@ -172,7 +193,41 @@ fun builtSurfaces(): List<Surface> = listOf(
             onClose = {},
         )
     }
-}
+} + listOf(
+    // The composer carrying the sentence a failed keep leaves under the button: one more line
+    // to fit at 200%, and the one the owner reads at the worst moment.
+    Surface("Composer/NOTE (not kept)") {
+        ComposeItemScreen(
+            kind = AddKind.NOTE,
+            pickedPhoto = null,
+            onChoosePhoto = {},
+            onRemovePhoto = {},
+            onSave = {},
+            onClose = {},
+            failure = AddFailure.NOT_WRITTEN,
+        )
+    },
+)
+
+/** The reveal's sealed step, as `design/Main.dc.html` draws it. Names, and a word for the rest. */
+private val revealPayload = RevealPayload(
+    recipientName = "Ananya",
+    occasion = "birthday",
+    occasionDateLabel = "March",
+    namedContributors = listOf("Priya", "Arjun", "your mother"),
+    otherContributors = 3,
+    messages = listOf(
+        RevealMessage(
+            itemId = ItemId("reveal-preview-1"),
+            whatHappened = "When my dad was in hospital you drove four hours and sat with me and " +
+                "didn't say anything.",
+            whyItMattered = "That was the right thing, and I have never told you so.",
+            bodyLang = LanguageTag.EN,
+            authorName = "Priya",
+            dateLabel = "March",
+        ),
+    ),
+)
 
 /**
  * Render a surface in the mode `DESIGN.md` §5.1 calls the primary one.

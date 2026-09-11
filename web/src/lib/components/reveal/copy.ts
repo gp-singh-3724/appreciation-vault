@@ -149,7 +149,17 @@ const STRINGS = {
 		vault_previous: 'Previous message',
 		vault_next: 'Next message',
 		vault_reader_label: 'Your messages, one at a time',
-		vault_intro: 'One at a time. They are not going anywhere.'
+		vault_intro: 'One at a time. They are not going anywhere.',
+		/*
+		 * A real link the server could not render completely — a key that would
+		 * not open, the database unreachable. Distinct from "not valid" on
+		 * purpose: someone told their link is invalid on their birthday has no
+		 * reason to try again in five minutes. Nothing is lost; say so.
+		 */
+		link_not_right_now:
+			'This cannot be opened right now. Nothing has been lost — give it a few minutes and try the link again.',
+		link_too_many:
+			'This link has been opened a lot in the last few minutes. Wait a little and try again.'
 	},
 	hi: {
 		reveal_open: 'खोलिए',
@@ -168,7 +178,11 @@ const STRINGS = {
 		vault_previous: 'पिछला संदेश',
 		vault_next: 'अगला संदेश',
 		vault_reader_label: 'आपके संदेश, एक-एक करके',
-		vault_intro: 'एक बार में एक। ये कहीं नहीं जा रहे।'
+		vault_intro: 'एक बार में एक। ये कहीं नहीं जा रहे।',
+		// "कुछ भी खोया नहीं" — खोया agrees with कुछ, not with a person (§6.1).
+		link_not_right_now:
+			'यह अभी नहीं खुल पा रहा। कुछ भी खोया नहीं है — कुछ मिनट रुककर लिंक फिर से खोलिए।',
+		link_too_many: 'यह लिंक पिछले कुछ मिनटों में बहुत बार खोला गया है। थोड़ा रुककर फिर कोशिश कीजिए।'
 	}
 } as const satisfies Record<Locale, Record<string, string>>;
 

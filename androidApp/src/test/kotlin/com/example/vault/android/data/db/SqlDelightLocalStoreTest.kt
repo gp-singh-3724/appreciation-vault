@@ -1,9 +1,14 @@
 package com.example.vault.android.data.db
 
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.example.vault.android.data.LocalOnly
 import com.example.vault.android.data.db.TestVault.VAULT
+import com.example.vault.android.data.media.MediaIngest
+import com.example.vault.shared.db.VaultDatabase
 import com.example.vault.shared.model.MediaRef
 import com.example.vault.shared.model.MediaId
+import com.example.vault.shared.model.MediaState
 import com.example.vault.shared.model.ModerationState
 import com.example.vault.shared.model.RelationshipState
 import com.example.vault.shared.model.Timestamp
@@ -250,7 +255,7 @@ class SqlDelightLocalStoreTest {
     /** `author_person_id` and `author_display_name` off the one readable row. */
     private fun author(): Pair<String?, String?> =
         db.itemQueries.selectReadable(VAULT.value, Long.MAX_VALUE) { _, _, _, authorId, _, _, _, _,
-            _, _, _, _, _, _, _, _, _, _, _, _, _, _, name, _, _, _, _, _, _ ->
+            _, _, _, _, _, _, _, _, _, _, _, _, _, _, name, _, _, _, _, _, _, _ ->
             authorId to name
         }.executeAsOne()
 
@@ -300,6 +305,7 @@ class SqlDelightLocalStoreTest {
             field_ = "item_visibility",
             value_json = "\"hidden\"",
             observed_at = 1_000L,
+            observed_stamp = null,
         )
 
         store.transaction {
@@ -366,6 +372,159 @@ class SqlDelightLocalStoreTest {
         )
     }
 
+    /**
+     * `IDEA.md` §6: the one unforgivable failure is silently losing something. A photo the owner
+     * kept on this device and has not uploaded exists as a `media_object` row whose `r2_key`
+     * carries the `local:` prefix, plus its `item_media` link, plus bytes on disk that only that
+     * row names. A full resync rebuilds the cache *from the server* — which has never heard of
+     * that photo — so the clear must leave it exactly where it is. Before this test the clear was
+     * `DELETE FROM media_object WHERE vault_id = ?` and every resync took the only copy.
+     */
+    @Test
+    fun `clearing a vault keeps a photo the server has never been given`() {
+        val itemId = "aaaaaaaa-0000-0000-0000-000000000001"
+        val uploaded = "bbbbbbbb-0000-0000-0000-000000000001"
+        val localOnly = "bbbbbbbb-0000-0000-0000-000000000002"
+        store.transaction {
+            upsertVault(TestVault.vault())
+            upsertItem(TestVault.item(itemId))
+            upsertMedia(TestVault.media(uploaded))
+            upsertMedia(
+                TestVault.media(localOnly).copy(
+                    r2Key = MediaIngest.LOCAL_KEY_PREFIX + localOnly,
+                    state = MediaState.PENDING,
+                ),
+            )
+        }
+        db.mediaQueries.upsertItemMedia(itemId, uploaded, 0L)
+        db.mediaQueries.upsertItemMedia(itemId, localOnly, 1L)
+        db.mediaQueries.markPrefetched("/data/photos/$localOnly.jpg", 5_000L, localOnly)
+
+        store.transaction {
+            clearVault(VAULT)
+            writeSyncState(SyncState(VAULT, cursor = null, epoch = 2L))
+        }
+
+        val survivors = db.mediaQueries.selectMediaForItem(itemId).executeAsList()
+        assertEquals(
+            listOf(localOnly),
+            survivors.map { it.id },
+            "the un-uploaded photo and its link survive; the server's own row is rebuilt from the server",
+        )
+        assertEquals("/data/photos/$localOnly.jpg", survivors.single().local_path)
+        assertTrue(survivors.single().r2_key.startsWith(MediaIngest.LOCAL_KEY_PREFIX))
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // The server's stamp, carried verbatim
+    // ---------------------------------------------------------------------------------------
+
+    /**
+     * `push_item_fields(p_observed_at)` compares at microsecond precision. The row's `updated_at`
+     * is milliseconds, so a delta measured against it is stale against its own row. The pull
+     * therefore keeps the server's string next to it, untouched, and that is what a field delta
+     * reads back.
+     */
+    @Test
+    fun `a pull keeps the server's stamp character for character`() {
+        val id = "aaaaaaaa-0000-0000-0000-000000000001"
+        val stamp = "2026-02-01T10:00:00.123456+00:00"
+        store.transaction {
+            upsertVault(TestVault.vault())
+            upsertItem(TestVault.item(id, stamp = 1_769_940_000_123L).copy(updatedAtWire = stamp))
+        }
+
+        assertEquals(stamp, db.itemQueries.selectObservedStamp(id).executeAsOneOrNull())
+
+        // A later pull replaces it; the ON CONFLICT list carries the column.
+        store.transaction {
+            upsertItem(
+                TestVault.item(id, stamp = 1_769_940_005_000L)
+                    .copy(updatedAtWire = "2026-02-01T10:00:05.000001+00:00"),
+            )
+        }
+        assertEquals(
+            "2026-02-01T10:00:05.000001+00:00",
+            db.itemQueries.selectObservedStamp(id).executeAsOneOrNull(),
+        )
+
+        // A row the server has never stamped has nothing to say.
+        store.transaction { upsertItem(TestVault.item("aaaaaaaa-0000-0000-0000-000000000002")) }
+        assertNull(db.itemQueries.selectObservedStamp("aaaaaaaa-0000-0000-0000-000000000002").executeAsOneOrNull())
+    }
+
+    /**
+     * The columns above are added by `migrations/1.sqm`. An installed vault is schema 1; it must
+     * open as schema 2 with every row it had and the positional `SELECT *` mappers still lined
+     * up — `ALTER TABLE … ADD COLUMN` appends, and the `.sq` declares the columns last for
+     * exactly that reason. The schema-1 shape is produced by dropping the two columns from a
+     * fresh schema-2 database, which is the same table SQLite would have on disk.
+     */
+    @Test
+    fun `an installed schema-1 vault migrates to schema 2 with its rows intact`() {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        VaultDatabase.Schema.create(driver)
+        // Schema 1 is schema 2 minus the two appended columns, and it is rebuilt from the DDL
+        // SQLite holds rather than typed out again, so it cannot drift from `Item.sq`. The
+        // regexes require the column to be the LAST one declared: if it is ever moved, this fails
+        // here rather than as a mis-mapped row on an upgraded phone.
+        withoutLastColumn(driver, "item", "updated_at_wire")
+        withoutLastColumn(driver, "outbox", "observed_stamp")
+        val id = "aaaaaaaa-0000-0000-0000-000000000001"
+        driver.execute(
+            null,
+            """INSERT INTO item (id, vault_id, type, authored_by_owner, provenance, prompt_id, created_at,
+                 visibility, moderation_state, revealed_at, updated_at)
+               VALUES ('$id', '${VAULT.value}', 'appreciation', 0, 'collected', 'anchor.showed_up', 1000,
+                 'normal', 'approved', 500, 1000)""",
+            0,
+        )
+        driver.execute(
+            null,
+            """INSERT INTO outbox (client_event_id, vault_id, op, target_kind, target_id, field, value_json, observed_at)
+               VALUES ('e1', '${VAULT.value}', 'change', 'item', '$id', 'item_visibility', '"hidden"', 1000)""",
+            0,
+        )
+
+        assertEquals(2L, VaultDatabase.Schema.version, "1.sqm is the only migration")
+        VaultDatabase.Schema.migrate(driver, 1L, 2L)
+        val migrated = VaultDatabase(driver)
+
+        val row = migrated.itemQueries.selectReadable(VAULT.value, Long.MAX_VALUE, ::vaultItemOf)
+            .executeAsList()
+            .single()
+        assertEquals(id, row.id.value, "the row the owner had is still readable")
+        assertNull(migrated.itemQueries.selectObservedStamp(id).executeAsOneOrNull())
+        val queued = migrated.outboxQueries.selectOutbox(VAULT.value, 10L).executeAsList().single()
+        assertEquals("e1", queued.client_event_id)
+        assertNull(queued.observed_stamp)
+
+        // And the new columns are live on the migrated file.
+        SqlDelightLocalStore(migrated, VAULT).transaction {
+            upsertItem(TestVault.item(id, stamp = 2_000L).copy(updatedAtWire = "2026-02-01T10:00:00.123456+00:00"))
+        }
+        assertEquals(
+            "2026-02-01T10:00:00.123456+00:00",
+            migrated.itemQueries.selectObservedStamp(id).executeAsOneOrNull(),
+        )
+    }
+
+    /** Recreates [table] from its own stored DDL with the trailing TEXT [column] removed. */
+    private fun withoutLastColumn(driver: JdbcSqliteDriver, table: String, column: String) {
+        val ddl = driver.executeQuery(
+            null,
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '$table'",
+            { cursor -> cursor.next(); QueryResult.Value(cursor.getString(0)) },
+            0,
+        ).value
+        assertNotNull(ddl, "no DDL for $table")
+        val stripped = ddl.replace(Regex("--[^\n]*"), "")
+        val pattern = Regex(",\\s*${Regex.escape(column)}\\s+TEXT\\s*\\)\\s*$")
+        assertTrue(pattern.containsMatchIn(stripped), "$column must be the last column of $table")
+        driver.execute(null, "DROP TABLE $table", 0)
+        driver.execute(null, pattern.replace(stripped, "\n)"), 0)
+    }
+
     @Test
     fun `an unknown vault has no sync state rather than a fabricated one`() {
         assertNull(store.readSyncState(VAULT))
@@ -376,7 +535,7 @@ class SqlDelightLocalStoreTest {
 
     private fun readableIds(): List<String> = db.itemQueries
         .selectReadable(VAULT.value, Long.MAX_VALUE) { id, _, _, _, _, _, _, _, _, _, _, _, _, _,
-            _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ ->
+            _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ ->
             id
         }
         .executeAsList()

@@ -5,9 +5,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import com.example.vault.android.data.crypto.VaultKeyStore
-import com.example.vault.android.data.media.MediaBlobStore
 import com.example.vault.shared.db.VaultDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import java.io.File
 
 /**
  * The local vault, opened.
@@ -36,6 +36,12 @@ object VaultDatabaseFactory {
     const val DATABASE_NAME: String = "vault.db"
 
     /**
+     * What an unreadable database is renamed to: `vault.db.unreadable-<epoch millis>`, with its
+     * `-wal` / `-shm` / `-journal` siblings renamed alongside it under the same stem.
+     */
+    const val UNREADABLE_INFIX: String = ".unreadable-"
+
+    /**
      * `sqlcipher-android` ships `libsqlcipher.so` but does not load it for you — 4.x has no
      * `loadLibs` and no static initialiser that calls `System.loadLibrary`. Loading it here once
      * means every entry point (the app process, the widget, a worker) goes through one place.
@@ -56,6 +62,13 @@ object VaultDatabaseFactory {
      * The passphrase array is handed straight to SQLCipher and zeroed here afterwards, so the raw
      * key material has the shortest life this API allows. `clearPassphrase = false` stops SQLCipher
      * wiping the array before the helper has finished with it; the wipe below is ours.
+     *
+     * Everything in here is allowed to throw — a missing ABI split (`UnsatisfiedLinkError`), a
+     * Keystore that would not answer (`VaultKeyUnavailableException`), a full disk or a damaged
+     * file on open. None of it is caught at this level on purpose: the caller (`AppSession.adopt`)
+     * is the one place that can render the honest answer, which is "the vault would not open just
+     * now", with the crisis resources still one tap away. What this method guarantees is narrower
+     * and absolute: **nothing on disk is deleted.**
      */
     fun driver(context: Context, keys: VaultKeyStore): SqlDriver {
         loadNativeLibrary()
@@ -66,15 +79,20 @@ object VaultDatabaseFactory {
         //
         // A fresh passphrase against the OLD ciphertext is not a recovery, it is a permanent crash:
         // SQLCipher throws `file is not a database` on open, every launch, with nothing anywhere that
-        // would ever clear the file. So when the seal could not be opened, the unreadable database
-        // goes — and the media blobs beside it, which are named by ids only that database knew.
+        // would ever clear the file. So when the seal is PROVABLY unopenable — `VaultKeyStore` is
+        // strict about what counts as proof — the unreadable database is set aside.
+        //
+        // Set aside, never deleted. This used to be `deleteDatabase` plus every media blob, and the
+        // proof it acted on was "any exception at all". A vault on a device that never signed in
+        // exists nowhere else; a rename costs some disk and can be undone by a person with adb, a
+        // delete is the one failure this product cannot have. The blobs stay too: they are named by
+        // media id and re-fetchable, and an orphaned photo on disk is a cheaper mistake than a
+        // missing one.
         //
         // What comes back is a device with no sync state, which is exactly what `SyncSession.start`
-        // treats as a full resync from the beginning of the stream. Nothing is lost: the server holds
-        // the vault, and the outbox it discards held only intents that could no longer be read.
+        // treats as a full resync from the beginning of the stream.
         if (key.discardExistingDatabase) {
-            app.deleteDatabase(DATABASE_NAME)
-            MediaBlobStore.deleteAll(app)
+            setAside(app)
         }
 
         val passphrase = key.passphrase
@@ -95,6 +113,28 @@ object VaultDatabaseFactory {
     }
 
     fun database(driver: SqlDriver): VaultDatabase = VaultDatabase(driver)
+
+    /**
+     * Rename the database and its journal siblings under a timestamped stem.
+     *
+     * Every sibling is moved, not only the main file: a `-wal` left behind would be replayed into
+     * the fresh database SQLCipher creates next, under a key it was never written with.
+     *
+     * @return the stem the files were moved to, or null when there was nothing to move.
+     */
+    internal fun setAside(context: Context, now: Long = System.currentTimeMillis()): File? {
+        val live = context.applicationContext.getDatabasePath(DATABASE_NAME)
+        val stem = File(live.parentFile, live.name + UNREADABLE_INFIX + now)
+        var moved = false
+        for (suffix in SIBLINGS) {
+            val from = File(live.path + suffix)
+            if (!from.exists()) continue
+            if (from.renameTo(File(stem.path + suffix))) moved = true
+        }
+        return stem.takeIf { moved }
+    }
+
+    private val SIBLINGS = listOf("", "-journal", "-wal", "-shm")
 
     /**
      * Per-connection pragmas. These are connection state, not file state, so they belong in a

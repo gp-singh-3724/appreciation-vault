@@ -9,7 +9,13 @@
 
 	let { uploadPath }: Props = $props();
 
-	type Attached = { r2_key: string; mime: string; byte_size: number };
+	/**
+	 * What the upload endpoint hands back: a signed descriptor the server minted
+	 * from the bytes it stored (`$lib/server/media/tickets.ts`). Opaque here on
+	 * purpose — the browser cannot edit the key, the size or the hash inside it,
+	 * and the form action refuses anything that is not one.
+	 */
+	type Attached = { media: string; mime: string; byte_size: number };
 
 	let phase = $state<'idle' | 'preparing' | 'attached' | 'failed'>('idle');
 	let preview = $state<CompressedImage | null>(null);
@@ -49,7 +55,11 @@
 			});
 			if (!response.ok) throw new Error(String(response.status));
 
-			attached = (await response.json()) as Attached;
+			const result = (await response.json()) as Partial<Attached>;
+			if (typeof result.media !== 'string' || result.media.length === 0) {
+				throw new Error('no descriptor');
+			}
+			attached = result as Attached;
 			phase = 'attached';
 		} catch (err) {
 			release();
@@ -74,7 +84,7 @@
 		mentioned in the POST.
 	-->
 	{#if attached}
-		<input type="hidden" name="media" value={JSON.stringify(attached)} />
+		<input type="hidden" name="media" value={attached.media} />
 	{/if}
 
 	<label class="control">

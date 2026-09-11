@@ -38,6 +38,7 @@ import { submitContribution } from '$lib/server/contribute';
 import { serverConfig } from '$lib/server/env';
 import { ApiError, bearerToken, handle, json, readJson, requireSameOrigin } from '$lib/server/http';
 import { idempotencyStoreFor } from '$lib/server/idempotency';
+import { mediaCommitterFor } from '$lib/server/media/commit.server';
 import { RATE_LIMITS, rateLimiterFor } from '$lib/server/ratelimit';
 import { SubmitRequest } from '$lib/server/schemas';
 import { requireSession } from '$lib/server/session';
@@ -73,7 +74,8 @@ export const POST: RequestHandler = ({ request, url, platform, getClientAddress 
 			config,
 			session,
 			parsed.data,
-			idempotencyStoreFor(platform)
+			idempotencyStoreFor(platform),
+			mediaCommitterFor(platform)
 		);
 
 		return json(

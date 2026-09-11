@@ -167,7 +167,7 @@ class MediaPrefetcher(
             // The mapper's type parameter is bound to `Any`, so an item with no cover comes back as
             // an empty string rather than as null and is dropped here.
             .selectReadable(vaultId.value, at.epochMillis) { _, _, _, _, _, _, _, _, _, _, _, _, _,
-                _, _, _, _, _, _, _, _, _, _, _, _, _, coverMediaId, _, _ ->
+                _, _, _, _, _, _, _, _, _, _, _, _, _, coverMediaId, _, _, _ ->
                 coverMediaId.orEmpty()
             }
             .executeAsList()
