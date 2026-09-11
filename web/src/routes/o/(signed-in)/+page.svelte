@@ -41,6 +41,25 @@
 		? undefined
 		: 'You pick the person and the day. A handful of people each write down one thing they remember, and it all arrives at once.'}
 >
+	{#if data.justClaimed}
+		<!--
+			Arrived from /o/account/claim. The vault is bound to this account now;
+			what it holds is read in the app, not here — this surface is the
+			organizer's. Say so, and point at the one thing worth doing next.
+		-->
+		<Card>
+			<Note>
+				It is yours. Everything written for you is on this account now — sign in to the app with
+				the same address and it will be there.
+			</Note>
+			<Note tone="quiet">
+				Now is a good moment to make a recovery code, so that losing this mailbox one day is not
+				the end of it.
+			</Note>
+			<Button variant="quiet" href="/o/account/code">Make a recovery code</Button>
+		</Card>
+	{/if}
+
 	{#if data.collections.length > 0}
 		<ul class="list">
 			{#each data.collections as collection (collection.id)}

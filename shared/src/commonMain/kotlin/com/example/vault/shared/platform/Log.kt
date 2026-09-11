@@ -54,6 +54,10 @@ enum class LogEvent {
     MEDIA_PREFETCH_STARTED,
     MEDIA_PREFETCH_COMPLETED,
     MEDIA_PREFETCH_FAILED,
+
+    // ── vault adoption: a device-local vault re-parented onto the one the server issued ──
+    VAULT_ADOPTED,
+    VAULT_ADOPTION_FAILED,
 }
 
 /** Every field name this module can attach to a log line. */

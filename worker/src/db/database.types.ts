@@ -181,6 +181,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      adopt_person: {
+        Args: {
+          p_kind: string
+          p_link_id?: string
+          p_may_displace: boolean
+          p_target_person: string
+        }
+        Returns: Json
+      }
       assert_iana_timezone: {
         Args: { p_tz: string; p_what: string }
         Returns: undefined
@@ -711,6 +720,173 @@ export type Database = {
         }
         Relationships: []
       }
+      recipient_link: {
+        Row: {
+          claimed_at: string | null
+          collection_id: string
+          created_at: string
+          expires_at: string | null
+          id: string
+          issued_by: string
+          kind: string
+          person_id: string
+          revoked_at: string | null
+          token_hash: string
+          updated_at: string
+          vault_id: string
+        }
+        Insert: {
+          claimed_at?: string | null
+          collection_id: string
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          issued_by: string
+          kind: string
+          person_id: string
+          revoked_at?: string | null
+          token_hash: string
+          updated_at?: string
+          vault_id: string
+        }
+        Update: {
+          claimed_at?: string | null
+          collection_id?: string
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          issued_by?: string
+          kind?: string
+          person_id?: string
+          revoked_at?: string | null
+          token_hash?: string
+          updated_at?: string
+          vault_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recipient_link_collection_id_fkey"
+            columns: ["collection_id"]
+            isOneToOne: false
+            referencedRelation: "collection"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recipient_link_issued_by_fkey"
+            columns: ["issued_by"]
+            isOneToOne: false
+            referencedRelation: "person"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recipient_link_person_id_fkey"
+            columns: ["person_id"]
+            isOneToOne: false
+            referencedRelation: "person"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recipient_link_vault_id_fkey"
+            columns: ["vault_id"]
+            isOneToOne: false
+            referencedRelation: "vault"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recovery_code: {
+        Row: {
+          code_hash: string
+          id: string
+          issued_at: string
+          person_id: string
+          redeemed_at: string | null
+          revoked_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          code_hash: string
+          id?: string
+          issued_at?: string
+          person_id: string
+          redeemed_at?: string | null
+          revoked_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          code_hash?: string
+          id?: string
+          issued_at?: string
+          person_id?: string
+          redeemed_at?: string | null
+          revoked_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recovery_code_person_id_fkey"
+            columns: ["person_id"]
+            isOneToOne: false
+            referencedRelation: "person"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recovery_event: {
+        Row: {
+          actor_auth_user_id: string | null
+          id: string
+          kind: string
+          link_id: string | null
+          occurred_at: string
+          person_id: string
+          prior_auth_user_id: string | null
+          released_person_id: string | null
+        }
+        Insert: {
+          actor_auth_user_id?: string | null
+          id?: string
+          kind: string
+          link_id?: string | null
+          occurred_at?: string
+          person_id: string
+          prior_auth_user_id?: string | null
+          released_person_id?: string | null
+        }
+        Update: {
+          actor_auth_user_id?: string | null
+          id?: string
+          kind?: string
+          link_id?: string | null
+          occurred_at?: string
+          person_id?: string
+          prior_auth_user_id?: string | null
+          released_person_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recovery_event_link_id_fkey"
+            columns: ["link_id"]
+            isOneToOne: false
+            referencedRelation: "recipient_link"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recovery_event_person_id_fkey"
+            columns: ["person_id"]
+            isOneToOne: false
+            referencedRelation: "person"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recovery_event_released_person_id_fkey"
+            columns: ["released_person_id"]
+            isOneToOne: false
+            referencedRelation: "person"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       relationship: {
         Row: {
           blocked_at: string | null
@@ -997,6 +1173,11 @@ export type Database = {
         }
         Returns: Json
       }
+      claim_vault: { Args: { p_reveal_token: string }; Returns: Json }
+      collection_claim_status: {
+        Args: { p_collection_id: string }
+        Returns: Json
+      }
       collection_preview: { Args: { p_secret: string }; Returns: Json }
       create_collection: {
         Args: {
@@ -1022,8 +1203,24 @@ export type Database = {
           secret: string
         }[]
       }
+      create_recipient_link: {
+        Args: { p_collection_id: string; p_expires_at?: string }
+        Returns: {
+          link_id: string
+          secret: string
+        }[]
+      }
+      create_vault_claim: {
+        Args: {
+          p_code_hash: string
+          p_collection_id: string
+          p_expires_at?: string
+        }
+        Returns: Json
+      }
       delete_own_item: { Args: { p_item_id: string }; Returns: undefined }
       export_vault: { Args: { p_vault_id: string }; Returns: Json }
+      issue_recovery_code: { Args: { p_code_hash: string }; Returns: Json }
       key_access_audit_for_vault: {
         Args: { p_limit?: number; p_vault_id: string }
         Returns: {
@@ -1109,11 +1306,16 @@ export type Database = {
         Args: { p_fields: Json; p_item_id: string; p_observed_at: string }
         Returns: Json
       }
+      recovery_factors: { Args: never; Returns: Json }
+      redeem_recovery_code: { Args: { p_code_hash: string }; Returns: Json }
+      resolve_recipient_link: { Args: { p_secret: string }; Returns: Json }
       revoke_by_receipt: { Args: { p_receipt_secret: string }; Returns: Json }
       revoke_collection_link: {
         Args: { p_link_id: string }
         Returns: undefined
       }
+      revoke_recipient_link: { Args: { p_link_id: string }; Returns: undefined }
+      revoke_recovery_code: { Args: never; Returns: Json }
       schedule_reveal: { Args: { p_collection_id: string }; Returns: Json }
       scheduler_health: { Args: never; Returns: Json }
       scheduler_tick: {

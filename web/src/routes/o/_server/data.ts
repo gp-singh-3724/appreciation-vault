@@ -482,6 +482,133 @@ export async function revokeLink(context: RestContext, linkId: string): Promise<
 }
 
 /* ------------------------------------------------------------------------ */
+/* The recipient's link, and the claim                                       */
+/* ------------------------------------------------------------------------ */
+
+/**
+ * The reveal link — what the RECIPIENT opens at `/r/<secret>` — is a
+ * `recipient_link` row since 0010: hash-stored like the share link, shown
+ * once, revocable one at a time. The same row is the recipient's claim
+ * authority for binding the vault to an account, which is why it is a row and
+ * not a signed token: a claim must be refusable per link, not per signing key.
+ *
+ * `kind` is `reveal` here always. Handover codes are the other kind of the
+ * same row, minted from /o/account/handover, and they never open the reveal.
+ */
+export interface RecipientLink {
+	readonly id: string;
+	readonly createdAt: string;
+	readonly expiresAt: string | null;
+	readonly revokedAt: string | null;
+	/** Set when THIS link was the one presented at the claim. */
+	readonly claimedAt: string | null;
+}
+
+interface RecipientLinkRow {
+	id: string;
+	created_at: string;
+	expires_at: string | null;
+	revoked_at: string | null;
+	claimed_at: string | null;
+}
+
+/** Metadata only: the hash, person and vault ids are withheld from the grant (0010 §2). */
+export async function listRecipientLinks(
+	context: RestContext,
+	collectionId: string
+): Promise<RecipientLink[]> {
+	const rows = await select<RecipientLinkRow>(
+		context,
+		'recipient_link',
+		`select=id,created_at,expires_at,revoked_at,claimed_at` +
+			`&collection_id=eq.${collectionId}&kind=eq.reveal&order=created_at.desc`,
+		'recipient_link.list'
+	);
+	return rows.map((row) => ({
+		id: row.id,
+		createdAt: row.created_at,
+		expiresAt: row.expires_at,
+		revokedAt: row.revoked_at,
+		claimedAt: row.claimed_at
+	}));
+}
+
+/** Returns the secret exactly once (0010 §5). Never persisted here, never logged. */
+export async function mintRecipientLink(
+	context: RestContext,
+	collectionId: string
+): Promise<MintedLink> {
+	const rows = await rpc<Array<{ link_id: string; secret: string }>>(
+		context,
+		'create_recipient_link',
+		{ p_collection_id: collectionId, p_expires_at: null },
+		'recipient_link.create'
+	);
+	const row = rows[0];
+	if (!row) throw new RestError(500, null, 'recipient_link.create');
+	return { linkId: row.link_id, secret: row.secret };
+}
+
+/**
+ * Same semantics as `revokeLink`: idempotent, organizer only. After this the
+ * link neither opens the reveal nor claims. It is the organizer's answer to a
+ * link that went to the wrong person BEFORE the recipient claimed — the one
+ * window the trust model in 0010's header cannot close by itself.
+ */
+export async function revokeRecipientLink(context: RestContext, linkId: string): Promise<void> {
+	await rpc<void>(
+		context,
+		'revoke_recipient_link',
+		{ p_link_id: linkId },
+		'recipient_link.revoke'
+	);
+}
+
+/**
+ * Whether the recipient has bound an account, and to which mailbox.
+ *
+ * This is the visible half of 0010's mitigation for a reveal link that leaks
+ * before the first claim: the organizer — the one person who knows who the
+ * recipient is — sees "claimed by <email>" and can tell a wrong claim from a
+ * right one. The address is read from GoTrue at call time and shown on a
+ * no-store page; it is never copied into a row and never logged (`$lib/log`
+ * refuses a field called `email`).
+ */
+export interface ClaimStatus {
+	readonly claimed: boolean;
+	readonly claimedAt: string | null;
+	readonly claimedVia: 'reveal' | 'handover' | 'recovery_code' | null;
+	readonly claimedByEmail: string | null;
+}
+
+export async function readClaimStatus(
+	context: RestContext,
+	collectionId: string
+): Promise<ClaimStatus> {
+	const raw = await rpc<{
+		ok?: boolean;
+		claimed?: boolean;
+		claimed_at?: string | null;
+		claimed_via?: string | null;
+		claimed_by_email?: string | null;
+	} | null>(
+		context,
+		'collection_claim_status',
+		{ p_collection_id: collectionId },
+		'collection.claim_status'
+	);
+
+	const via = raw?.claimed_via;
+	return {
+		claimed: raw?.claimed === true,
+		claimedAt: raw?.claimed_at ?? null,
+		claimedVia:
+			via === 'reveal' || via === 'handover' || via === 'recovery_code' ? via : null,
+		claimedByEmail: raw?.claimed_by_email ?? null
+	};
+}
+
+/* ------------------------------------------------------------------------ */
 /* Messages and moderation                                                    */
 /* ------------------------------------------------------------------------ */
 

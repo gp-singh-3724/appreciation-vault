@@ -40,6 +40,26 @@
 	const linkOfferable = $derived(collection.state === 'scheduled' || revealed);
 	const recipientLink = $derived(form && 'recipientLink' in form ? form.recipientLink : null);
 	const linkProblem = $derived(form && 'problem' in form ? form.problem : null);
+	const linkRevoked = $derived(form && 'recipientLinkRevoked' in form);
+	const revokedCount = $derived(form && 'revokedCount' in form ? (form.revokedCount ?? 0) : 0);
+	/** Every unrevoked reveal link — each one is claim authority until stopped. */
+	const liveLinkCount = $derived(data.liveRecipientLinks.length);
+	/*
+	 * "Claimed by …" — the one place in the product an email address is shown.
+	 * It is shown to the organizer of THIS collection, on a no-store page,
+	 * because they are the only person who can tell a right claim from a wrong
+	 * one (0010's header: before the first claim, the reveal link is claim
+	 * authority; after it, it is not). `null` is "could not tell" and says so.
+	 */
+	const claim = $derived(data.claim);
+	const claimedLine = $derived.by(() => {
+		if (!claim?.claimed) return null;
+		const who = claim.claimedByEmail ?? 'an account with no email address';
+		const when = claim.claimedAt
+			? ` on ${formatInstantIn(claim.claimedAt, collection.recipientTimezone)}`
+			: '';
+		return `${collection.recipientName}'s vault is on an account now — claimed by ${who}${when}.`;
+	});
 </script>
 
 <svelte:head>
@@ -115,6 +135,23 @@
 		{/if}
 	</div>
 
+	{#if claim?.claimed}
+		<Card>
+			<span class="label">In the app</span>
+			<Note>{claimedLine}</Note>
+			{#if claim.claimedVia === 'recovery_code'}
+				<Note tone="quiet">It moved there with a recovery code.</Note>
+			{:else if claim.claimedVia === 'handover'}
+				<Note tone="quiet">It moved there with the handover code you gave them.</Note>
+			{/if}
+			<Note tone="quiet">
+				If that is not {collection.recipientName}'s address, tell us. The link can no longer
+				move the vault to anyone else, and nothing here can move it back — that is a
+				conversation, not a button.
+			</Note>
+		</Card>
+	{/if}
+
 	{#if linkOfferable}
 		<Card>
 			<span class="label">The link for {collection.recipientName}</span>
@@ -132,24 +169,61 @@
 						{collection.recipientName} should have it.
 					{/if}
 				</Note>
+				<Note tone="marked">
+					Shown once. It is also how {collection.recipientName} brings these into the app —
+					whoever opens it first and signs in gets the vault. If it goes to the wrong
+					person, stop it here and make another.
+				</Note>
 			{:else}
 				<Note tone="quiet">
 					{#if revealed}
 						What {collection.recipientName} opens to read the messages — on any phone,
-						with no app. Get it here and send it to them yourself.
+						with no app — and then keeps, in the app, on an account of their own.
 					{:else}
 						What {collection.recipientName} will open on the day — on any phone, with no
 						app. You can get it now and send it when the time comes.
 					{/if}
 				</Note>
-				{#if linkProblem === 'unconfigured'}
-					<Note tone="marked">The link cannot be made on this deployment yet.</Note>
+				{#if liveLinkCount > 0 && !claim?.claimed}
+					<Note tone="quiet">
+						{#if liveLinkCount === 1}
+							There is a link out there already, made on
+							{formatInstantIn(data.liveRecipientLinks[0].createdAt, collection.recipientTimezone)}.
+							It still works, and it cannot be shown again. If it went to the wrong
+							person, stop it before they sign in with it.
+						{:else}
+							There are {liveLinkCount} links out there already, the newest made on
+							{formatInstantIn(data.liveRecipientLinks[0].createdAt, collection.recipientTimezone)}.
+							Every one of them still works, and none can be shown again. If any went
+							to the wrong person, stop them all before someone signs in with one.
+						{/if}
+					</Note>
+				{/if}
+				{#if linkProblem === 'refused'}
+					<Note tone="marked">The link could not be made. Try again in a moment.</Note>
 				{:else if linkProblem === 'not_scheduled'}
 					<Note tone="marked">Set the day first.</Note>
 				{/if}
+				{#if linkRevoked}
+					<Note tone="quiet">
+						{revokedCount > 1 ? `Those ${revokedCount} links` : 'That link'} no longer
+						{revokedCount > 1 ? 'open' : 'opens'}, and can no longer claim anything.
+					</Note>
+				{/if}
 				<form method="POST" action="?/recipientLink" use:enhance>
-					<Button type="submit" variant="quiet" wide>Get the link for {collection.recipientName}</Button>
+					<Button type="submit" variant="quiet" wide>
+						{liveLinkCount > 0 ? 'Make another link' : 'Get the link'} for {collection.recipientName}
+					</Button>
 				</form>
+				{#if liveLinkCount > 0 && !claim?.claimed}
+					<!-- Revokes every live reveal link, not only the newest: an older one is
+					     still claim authority until it is stopped. -->
+					<form method="POST" action="?/revokeRecipientLink" use:enhance>
+						<Button type="submit" variant="plain">
+							{liveLinkCount === 1 ? 'Stop the old link working' : `Stop all ${liveLinkCount} old links working`}
+						</Button>
+					</form>
+				{/if}
 			{/if}
 		</Card>
 	{/if}

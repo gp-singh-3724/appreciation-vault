@@ -85,3 +85,18 @@ DELETE FROM relationship WHERE vault_id = ?;
 
 clearPeople:
 DELETE FROM person;
+
+-- ── Adoption (see Item.sq) ──
+
+-- A relationship the server already delivered for the adopted vault wins over the local one for
+-- the same person; the rest move across.
+dropRelationshipsAlreadyIn:
+DELETE FROM relationship
+WHERE vault_id = :from
+  AND person_id IN (SELECT person_id FROM relationship WHERE vault_id = :to);
+
+reparentRelationships:
+UPDATE relationship SET vault_id = :to WHERE vault_id = :from;
+
+reattributeRelationships:
+UPDATE relationship SET person_id = :to WHERE person_id = :from;

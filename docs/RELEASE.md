@@ -32,10 +32,69 @@ complete:
 
 | | Where it stands |
 | --- | --- |
-| **The recipient's reveal on the web** (`/r/<token>`) and the **read-only web vault** (`/v/<token>`) | **Wired to real data** — the token is a signed capability bound to one recipient, one vault and one collection (`web/src/lib/server/reveal/token.ts`), the rows come through `open_for_export()` (0006, gated to revealed items, audited) as `service_role`, bodies are opened server-side, photos are signed short-TTL R2 URLs. The organizer mints the link from the collection page once the day is booked. **Two honest limits:** (a) the token is signed under `AV_SESSION_KEY`, not hash-stored — rotating that secret invalidates every recipient link, and the organizer mints a new one (no message is affected); a `recipient_link` row is the right long-term shape and needs a migration. (b) A vault that has been resealed under envelope encryption cannot be opened in production until the KMS wrapper exists (`TECH.md` §6, §1.4 below) — the page then says "not right now" rather than rendering a reveal one card short. Until the reseal pass runs, bodies are plaintext and the path works end to end. |
-| **The recipient claiming their vault** (account recovery and handover) | **Not shipped.** The web routes under `/o/account` are written against `web/src/lib/server/recovery/schema.sql`, which **is not a migration and is not applied** by `supabase db reset` — it is the migration the feature needs, written out to be lifted into `supabase/migrations/` by whoever owns that directory. Until it lands, PostgREST answers PGRST202 and the pages say so in plain words. A recipient who never signed in cannot yet take over the vault created for them; an owner who lost their mailbox cannot yet recover. `TECH.md` §7 point 2 calls this "the worst kind" of support ticket. |
+| **The recipient's reveal on the web** (`/r/<secret>`) and the **read-only web vault** (`/v/<token>`) | **Wired to real data.** The reveal link is a hash-stored `recipient_link` row (0010) — the organizer mints it from the collection page once the day is booked (`create_recipient_link`), the route resolves it as `service_role` (`resolve_recipient_link`, ids only), the rows come through `open_for_export()` (0006, gated to revealed items, audited), bodies are opened server-side, photos are signed short-TTL R2 URLs. A link is revoked one at a time from the collection page; nothing else is affected. The web vault link is still a signed capability minted by the reveal itself, per open — it has no row and no claim authority, so a key rotation costs a re-open of the reveal and nothing more. **One honest limit remains:** a vault that has been resealed under envelope encryption cannot be opened in production until the KMS wrapper exists (`TECH.md` §6, §1.4 below) — the page then says "not right now" rather than rendering a reveal one card short. Until the reseal pass runs, bodies are plaintext and the path works end to end. |
 | **`media_commit`** — the promotion of an uploaded photo from `pending` to `uploaded` | **Wired, both ends.** The web side computes the object's sha256 and calls `public.media_commit(p_media_id, p_content_hash, p_byte_size)` as `service_role` after the words are written (`web/src/lib/server/media/commit.ts`). The function is in `supabase/migrations/0008_release_review_fixes.sql` §6: EXECUTE granted to `service_role` only, plus a transaction-role check, and deliberately **no receipt-bearing overload** — the uploader must never be able to assert their own hash, and `supabase/tests/04` TEST 15 fails if that shape reappears. The web call therefore carries exactly those three arguments (`commit.test.mts` pins the wire shape). On a deployment without 0008 the call logs `media_commit_missing` and the photo stays `pending`, invisible in the reveal; a 42501 logs `media_commit_failed`. Either is a loud error line, and **words are never refused over it.** |
 | **Android release string resources** | See §1.4 — a release build without them sends an empty API key. |
+
+**Shipped since the table above was first written, and worth its own paragraph: the recipient
+claiming their vault.** `create_collection` mints a person row and a vault for a recipient
+who has no account; the reveal shows the messages on the web; and the Android app — the
+product — can only sync a vault whose person row is bound to an account. Migration
+`0010_vault_claim.sql` closes that. The routes under `/o/account` (`claim`, `recover`,
+`handover`, `code`) run against it and either work or fail with a real error; the
+"not switched on in this deployment" fallbacks are gone, and so is
+`web/src/lib/server/recovery/schema.sql` — 0010 is the one source of truth.
+
+**The trust model, in plain words.** The recipient's proof that the vault is theirs is
+*the reveal link*. There is nothing else a person who has never touched the product could
+hold. So a claim is: sign in (a magic link to any mailbox, or Google) + present the link
+→ the account is bound to that person row. The reveal page offers it as "Keep these in the
+app" once the ceremony ends; a handover code from the organizer is the spare key for a lost
+link and follows the same rule.
+
+- **A person row is claimed once.** A second claim with the same link — or any link or code
+  for the same person — is refused. The link keeps opening the reveal page (it always was a
+  read capability on what has revealed); it can never move the vault again. This is what
+  stops a leaked link stealing a vault *after* the real recipient has it, and it is not a
+  displacement: nothing an organizer mints can take a vault away from a recipient who has
+  signed in, not through a stale link and not through a race.
+- **Before the first claim, a leaked link *is* claim authority.** Whoever signs in first and
+  presents it gets the vault. That cannot be closed by the database, because there is no
+  second factor for a person who has never existed to it; inventing one would be theatre.
+  It is mitigated *visibly*: the organizer's collection page shows **"claimed by
+  \<email\>"** — the one person who knows who the recipient is can see a wrong claim — and the
+  organizer can **stop every live link working** — one action revokes all of them, since
+  minting another does not retire the earlier ones — and mint a fresh one, before anyone
+  signs in with it. A wrong first claim is then a support conversation with an audit trail
+  (`recovery_event`), and the recovery-code door is how support moves the vault to the right person.
+- **Nothing is shown before the bind, and nothing a claimant did not claim.** `claim_vault`
+  returns ids; every read afterwards is RLS on the row that was just bound. A claimant
+  cannot choose which vault — the link names exactly one.
+- **A fresh account with content in it is never merged away.** If the mailbox the recipient
+  signed in with already holds a vault with things in it, the claim refuses and says what to
+  do (sign in with a fresh address and present the link again). Nothing moves silently.
+- **What it does not cover:** a compromised mailbox *after* the claim (the mailbox is the
+  session — GoTrue's boundary; the recovery code exists so losing it is survivable), and the
+  organizer reading revealed items through a link they minted (true before 0010 as well; the
+  link is not widened).
+
+**Verified on this machine, 2026-09-11, against `vite dev` + the local Supabase stack with 0010
+applied**, driving the real routes with curl and reading the magic links out of Mailpit:
+organizer signs in → creates a collection → (state set to `revealed` by hand, the clock's job)
+→ mints the recipient link from the collection page (64-char secret, shown once; a `recipient_link`
+row, `kind=reveal`) → `/r/<secret>` 200, a wrong secret 404 → a signed-out recipient follows
+"Keep these in the app", is sent through sign-in and lands back on `/o/account/claim?token=…`
+→ one POST binds the vault (`person.auth_user_id` = the recipient's `auth.users.id`,
+`recovery_event` has `link_issued` then `claim_redeemed`, `recipient_link.claimed_at` set) and
+redirects to `/o?claimed=1` → the organizer's collection page reads **"claimed by
+rec-…@example.test on 11 September."** → a third account presenting the same link gets 400
+"Somebody has already signed in to that vault…" and the binding is unchanged → the recipient
+presenting it again gets "already on this account" → the reveal still opens for them and no
+longer offers the claim → the organizer revokes the link and `/r/<secret>` is 404 → on a second
+collection, a handover code (AVH-…, typed in lower case) binds the same way and the organizer
+page says "handover code you gave them" → the code presented by a third account is refused →
+the normalised code never opens `/r`. `cd web && npm run check`: 0 errors; `make web-test`:
+73 pass.
 
 ---
 
@@ -478,8 +537,8 @@ account's testing requirement is known.
     verified with aapt2 on the release APK                 §1.4   OWNER
 [ ] wrangler.jsonc: both KV ids + the R2 bucket real;
     secrets set                                            §1.5   OWNER
-[ ] recovery/schema.sql lifted into a migration, or the
-    vault-claim path accepted as unshipped for the test    §0
+[x] vault claim path shipped: 0010 applied, /o/account
+    routes live against it, recovery/schema.sql deleted     §0
 [ ] Play account testing requirement confirmed             §1.3   OWNER
 [ ] data_extraction_rules.xml, or no-backup dir            §2.2
 [ ] keystore created, backed up off this laptop            §3.2   OWNER

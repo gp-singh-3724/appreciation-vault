@@ -41,9 +41,11 @@
 		payload: RevealPayload;
 		/** Called once, when the reader breaks the seal. */
 		onOpened?: () => void;
+		/** `/o/account/claim?token=…` — the route decides; this only passes it on. */
+		claimPath?: string | null;
 	}
 
-	let { payload, onOpened }: Props = $props();
+	let { payload, onOpened, claimPath = null }: Props = $props();
 
 	let reduced = $derived(prefersReducedMotion.current);
 	let ceremony = $state<RevealCeremony | null>(null);
@@ -247,7 +249,7 @@
 			<StackEdges count={payload.messages.length} {index} />
 		{:else if phase === 'settled'}
 			<div class="settled-focus" bind:this={settledHeading} tabindex="-1">
-				<Settled vaultPath={payload.vaultPath} />
+				<Settled vaultPath={payload.vaultPath} {claimPath} />
 			</div>
 		{/if}
 	</footer>

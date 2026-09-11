@@ -66,12 +66,7 @@
 			matter, and neither do the dashes.
 		</Note>
 	{:else}
-		{#if data.schemaMissing}
-			<Note tone="marked">
-				Recovery codes are not switched on in this deployment yet. Nothing is wrong with your
-				account.
-			</Note>
-		{:else if data.hasCode}
+		{#if data.hasCode}
 			<Card>
 				<Note>
 					You already have a code. It cannot be shown again, so if you are unsure where it is,
@@ -107,9 +102,7 @@
 				The code is off. Your mailbox is now the only way back into this account.
 			</Note>
 		{/if}
-		{#if form?.problem === 'unavailable'}
-			<Note tone="marked">Recovery codes are not available in this deployment yet.</Note>
-		{:else if form?.problem === 'refused'}
+		{#if form?.problem === 'refused'}
 			<Note tone="marked">That did not work. Try again in a moment.</Note>
 		{/if}
 	{/if}

@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.Density
 import com.example.vault.shared.design.generated.AvMode
 import com.example.vault.android.auth.AccountRecoveryScreen
 import com.example.vault.android.auth.AuthFailure
+import com.example.vault.android.auth.ClaimFailure
 import com.example.vault.android.auth.RecoveryActions
 import com.example.vault.android.auth.SignInActions
 import com.example.vault.android.auth.SignInScreen
@@ -98,6 +99,21 @@ fun builtSurfaces(): List<Surface> = listOf(
                 step = SignInStep.CODE,
                 email = "grandmother@example.com",
                 failure = AuthFailure.BadCode,
+            ),
+            actions = SignInActions(),
+        )
+    },
+    // The claim step as a refused claim leaves it: signed in, over a vault no server issued,
+    // with the refusal's sentence, the body saying where writing lives meanwhile, and both exits
+    // ("I did not receive a link", "Not now"). `MainActivity` re-opens on this every launch until
+    // the account holds a server vault, so it is a screen that is actually read.
+    Surface("SignIn (claim, signed in)") {
+        SignInScreen(
+            state = SignInState(
+                step = SignInStep.CLAIM,
+                signedIn = true,
+                claimInput = "https://example.test/r/not-a-real-token",
+                claimFailure = ClaimFailure.ALREADY_CLAIMED,
             ),
             actions = SignInActions(),
         )

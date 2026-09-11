@@ -80,6 +80,48 @@ internal object AuthCopy {
     val RECOVERY_LINK: String
         @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_recovery_link)
 
+    // ── The claim ──
+
+    /** The entry point, for a recipient who starts on this phone with only the link. */
+    val CLAIM_LINK: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_claim_link)
+
+    /**
+     * Says what the link does — makes the messages land *here* — and never that signing in is
+     * how one gets to read them: the link already opens the reveal in any browser.
+     */
+    val CLAIM_PROMPT: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_claim_prompt)
+
+    val CLAIM_PLACEHOLDER: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_claim_placeholder)
+
+    val CLAIM_CONTINUE: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_claim_continue)
+
+    val CLAIM_BACK: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_claim_back)
+
+    /** Shown above the sign-in methods while a link is held. */
+    val CLAIM_HELD: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_claim_held)
+
+    /** [CLAIM_PROMPT] for a phone that is already signed in: there is no "next step". */
+    val CLAIM_PROMPT_SIGNED_IN: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_claim_prompt_signed_in)
+
+    /**
+     * The state a refused claim leaves behind, said plainly: the account has no vault yet and
+     * what is written stays on the phone until it does. A fact, not a warning — no "don't lose",
+     * no "secure now" (`DESIGN.md` §13).
+     */
+    val CLAIM_NO_VAULT_BODY: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_claim_no_vault_body)
+
+    /** The other exit: no link, so a vault of the account's own. `AuthController.provisionVault`. */
+    val CLAIM_NO_LINK: String
+        @Composable @ReadOnlyComposable get() = stringResource(R.string.auth_claim_no_link)
+
     // ── Recovery ──
 
     /**

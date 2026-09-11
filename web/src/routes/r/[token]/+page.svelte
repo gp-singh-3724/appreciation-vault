@@ -67,6 +67,21 @@
 		...data.payload,
 		alreadyOpened: data.payload.alreadyOpened || seenBefore
 	});
+
+	/**
+	 * "Keep these in the app." The same secret that opened this page is the
+	 * recipient's proof of possession for claiming the vault onto an account
+	 * (`/o/account/claim`, 0010). It goes across as a query parameter, under
+	 * /o's own no-store / no-referrer headers, and the claim page never renders
+	 * it back into HTML — its form posts to the URL it is already in. Not
+	 * offered once the recipient has bound an account: the link still opens
+	 * the reveal, but can no longer move the vault.
+	 */
+	const claimPath = $derived(
+		payload.claimable
+			? `/o/account/claim?token=${encodeURIComponent(page.params.token ?? '')}`
+			: null
+	);
 </script>
 
 <svelte:head>
@@ -79,7 +94,7 @@
 	<title>{m.app_name()}</title>
 </svelte:head>
 
-<Reveal {payload} onOpened={rememberOpened} />
+<Reveal {payload} onOpened={rememberOpened} {claimPath} />
 
 <noscript>
 	<!--

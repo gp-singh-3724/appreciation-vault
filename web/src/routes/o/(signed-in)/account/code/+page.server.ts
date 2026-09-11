@@ -23,7 +23,6 @@ export const load: PageServerLoad = async (event) => {
 	const { context } = await requireOrganizer(event);
 	const factors = await readFactors(recoveryRpc(context));
 	return {
-		schemaMissing: factors.outcome === 'schemaMissing',
 		hasCode: factors.outcome === 'ok' && factors.factors.hasRecoveryCode,
 		codeIssuedAt: factors.outcome === 'ok' ? factors.factors.codeIssuedAt : null
 	};
@@ -33,8 +32,6 @@ export const actions: Actions = {
 	issue: async (event) => {
 		const { context } = await requireOrganizer(event);
 		const result = await issueRecoveryCode(recoveryRpc(context));
-
-		if (result.outcome === 'schemaMissing') return fail(503, { problem: 'unavailable' as const });
 		if (result.outcome === 'refused') return fail(400, { problem: 'refused' as const });
 
 		// Presence and outcome only. The code itself is a secret of exactly the
@@ -49,7 +46,6 @@ export const actions: Actions = {
 	revoke: async (event) => {
 		const { context } = await requireOrganizer(event);
 		const result = await revokeRecoveryCode(recoveryRpc(context));
-		if (result.outcome === 'schemaMissing') return fail(503, { problem: 'unavailable' as const });
 		log('info', 'recovery_code_revoked', { had: result.had });
 		return { revoked: true };
 	}

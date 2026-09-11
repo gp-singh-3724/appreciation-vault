@@ -46,3 +46,7 @@ DELETE FROM outbox WHERE target_kind = 'item' AND target_id = ?;
 
 clearTombstones:
 DELETE FROM tombstone WHERE vault_id = ?;
+
+-- ── Adoption (see Item.sq) ──
+reparentTombstones:
+UPDATE tombstone SET vault_id = :to WHERE vault_id = :from;

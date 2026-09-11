@@ -20,13 +20,6 @@
 	title="Getting back in"
 	lede="Two separate ways in, so that losing one of them is inconvenient rather than final. Below is exactly what each one covers, including what it does not."
 >
-	{#if data.schemaMissing}
-		<Note tone="marked">
-			Recovery is not switched on in this deployment yet. Nothing is wrong with your account —
-			the database has not been given the recovery tables. Until it has, the mailbox you signed
-			in with is your only way back in.
-		</Note>
-	{/if}
 
 	<!--
 		One: the mailbox. Stated first because it is the one everybody already
@@ -161,15 +154,15 @@
 		</Note>
 		<Button variant="quiet" href="/o/account/recover" wide>I have a recovery code</Button>
 		<Note tone="quiet">
-			If somebody collected messages for you and has given you a handover code, this is where it
-			goes.
+			If somebody collected messages for you, the link you opened them with brings them into the
+			app on this account. A handover code from the person who organised it does the same.
 		</Note>
-		<Button variant="quiet" href="/o/account/claim" wide>I have a handover code</Button>
+		<Button variant="quiet" href="/o/account/claim" wide>Keep these in the app</Button>
 		<Note tone="quiet">
-			And if you organised a collection for somebody who has never signed in, their vault is
-			waiting for them and only you can hand it over.
+			And if you organised a collection and the person it is for has lost their link, you can
+			give them a code instead.
 		</Note>
-		<Button variant="quiet" href="/o/account/handover" wide>Hand a vault over</Button>
+		<Button variant="quiet" href="/o/account/handover" wide>Make a handover code</Button>
 	</Card>
 </Screen>
 

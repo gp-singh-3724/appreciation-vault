@@ -1,5 +1,6 @@
 package com.example.vault.android.data.sync
 
+import com.example.vault.android.auth.VaultIdentity
 import com.example.vault.android.data.db.SqlDelightLocalStore
 import com.example.vault.android.data.db.TestVault
 import com.example.vault.android.data.db.TestVault.VAULT
@@ -38,6 +39,12 @@ import kotlin.test.assertTrue
  *
  * So the run stops before the outbox is even read, and these tests hold that: nothing is sent, and
  * every op is still queued for a reconciliation to migrate.
+ *
+ * There is a second door the ownership check cannot see. A sign-in whose claim was refused keeps
+ * the identity the device already had — the local one — so the session names the *same* vault
+ * the graph is open on, and `ownsVault` passes. The auth layer persists whether an identity was
+ * issued by the server (`VaultIdentity.serverIssued`); `SyncDriver.vaultIsServerIssued` reads it,
+ * and the last two tests hold that door shut the same way.
  */
 class SyncDriverVaultGuardTest {
 
@@ -66,6 +73,7 @@ class SyncDriverVaultGuardTest {
     private fun driver(
         ownsVault: suspend () -> Boolean,
         hasSession: suspend () -> Boolean = { true },
+        vaultIsServerIssued: suspend () -> Boolean = { true },
         responder: (String) -> String = { "[]" },
     ) = SyncDriver(
         engine = engine(responder),
@@ -74,6 +82,7 @@ class SyncDriverVaultGuardTest {
         clock = clock,
         hasSession = hasSession,
         ownsVault = ownsVault,
+        vaultIsServerIssued = vaultIsServerIssued,
     )
 
     private fun queueOneItem() {
@@ -124,6 +133,46 @@ class SyncDriverVaultGuardTest {
 
         assertTrue(result is SyncResult.Completed, "got $result")
         assertTrue(requests.isNotEmpty(), "an owned vault is actually pulled")
+    }
+
+    /**
+     * The session owns this vault — and no server issued it. A refused claim leaves exactly this:
+     * session identity == graph identity == a device-minted vault. Nothing is sent, nothing is
+     * dropped; the op waits for the claim to succeed, or for a vault to be provisioned, and for
+     * `VaultMigration` to carry it across.
+     */
+    @Test
+    fun `a session whose vault the server never issued sends nothing and drops nothing`() = runTest {
+        queueOneItem()
+        val sessionIdentity = VaultIdentity(TestVault.OWNER, VAULT, serverIssued = false)
+
+        val result = driver(
+            ownsVault = { sessionIdentity.vaultId == VAULT },
+            vaultIsServerIssued = { sessionIdentity.serverIssued },
+        ).runOnce()
+
+        assertEquals(SyncResult.VaultNotIssued, result)
+        assertEquals(emptyList(), requests, "not one request may leave the device")
+        assertTrue(
+            OutboxStore(db).hasPending(VAULT),
+            "the op is still queued: a refused claim must not cost the notes written before it",
+        )
+    }
+
+    /** The same shape `VaultDataGraph` wires: a null session identity is not evidence either way. */
+    @Test
+    fun `a session whose identity is unknown is not evidence the vault is unissued`() = runTest {
+        val sessionIdentity: suspend () -> VaultIdentity? = { null }
+        val result = driver(
+            ownsVault = { sessionIdentity()?.let { it.vaultId == VAULT } ?: true },
+            vaultIsServerIssued = { sessionIdentity()?.serverIssued ?: true },
+            responder = { path ->
+                if (path.endsWith("sync_state")) """{"sync_epoch":1,"purged_before":null}""" else "[]"
+            },
+        ).runOnce()
+
+        assertTrue(result is SyncResult.Completed, "got $result")
+        assertTrue(requests.isNotEmpty(), "an unknown identity does not stop an ordinary run")
     }
 
     /** Unknown is not a mismatch: this is the shape `VaultDataGraph` hands the driver. */

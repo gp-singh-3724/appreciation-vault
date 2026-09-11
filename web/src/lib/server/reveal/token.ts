@@ -1,6 +1,18 @@
 /**
- * The recipient's capability: what sits in the path of `/r/<token>` and
- * `/v/<token>`.
+ * The recipient's signed capability: what sits in the path of `/v/<token>`.
+ *
+ * ── SINCE 0010, `/r/<secret>` IS NOT ONE OF THESE ─────────────────────────
+ *
+ * The reveal link is now a hash-stored row, `public.recipient_link`, minted
+ * by `create_recipient_link` and resolved by `resolve_recipient_link`
+ * (`./secret.ts`, `./resolve.ts`). That row is also the recipient's claim
+ * authority for binding the vault to an account, which a signed token could
+ * never safely be: a claim must be refusable one link at a time. The `reveal`
+ * kind below is kept as the SHAPE of the claims `assembleReveal` consumes —
+ * `resolve.ts` builds those claims from the database row — and is no longer
+ * minted or accepted anywhere as a path segment. Only the `vault` kind is
+ * still signed: it is minted by the reveal itself, per open, for "Open your
+ * vault", and the same paragraphs below still apply to it.
  *
  * ── What it is ────────────────────────────────────────────────────────────
  *

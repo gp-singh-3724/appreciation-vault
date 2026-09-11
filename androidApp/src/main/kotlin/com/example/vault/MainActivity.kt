@@ -82,9 +82,15 @@ class MainActivity : ComponentActivity() {
                 // sync; nothing else outside the composition needs it.
                 live = session
                 session.start()
+                // Then, for the life of the composition, whatever the auth layer decides on its
+                // own — an adopted identity after a claim, a rejected refresh. Never returns.
+                session.follow()
             }
 
             var skippedSignIn by rememberSaveable { mutableStateOf(false) }
+            // A claim that was refused keeps the sign-in screen up past the moment the phone
+            // became signed in, so the sentence saying why is seen. See `AppSignIn`.
+            var claimOutstanding by rememberSaveable { mutableStateOf(false) }
 
             val host = rememberAppVaultHost(session)
             val actions = rememberAppVaultActions(host)
@@ -102,16 +108,26 @@ class MainActivity : ComponentActivity() {
                         VaultUnavailableFlow(session = session, failure = failure)
                     }
                 }
-            } else if (session.neverHadAVault && !skippedSignIn) {
-                // A device with no vault on it. See `AppSignIn` — this is not a sign-in wall, and
-                // it is never shown again once this phone knows which vault it holds.
+            } else if (
+                ((session.neverHadAVault || session.awaitingServerVault) && !skippedSignIn) ||
+                claimOutstanding
+            ) {
+                // A device with no vault on it — or one signed in over a vault no server has
+                // issued, which a refused claim leaves behind and which nothing else resolves.
+                // See `AppSignIn` — this is not a sign-in wall: it is dismissible, the vault is
+                // open behind it, and it stops showing the moment the account holds a vault the
+                // server issued.
                 AvTheme {
                     Box(
                         Modifier
                             .fillMaxSize()
                             .background(AvTheme.colours.ground.toColor()),
                     ) {
-                        AppSignIn(session = session, onSkip = { skippedSignIn = true })
+                        AppSignIn(
+                            session = session,
+                            onSkip = { skippedSignIn = true },
+                            onClaimOutstanding = { claimOutstanding = it },
+                        )
                     }
                 }
             } else {

@@ -57,6 +57,13 @@ export interface RevealPayload {
 	readonly messages: readonly RevealMessage[];
 	/** Where the stack settles: the reader's own vault, if they have a link to it. */
 	readonly vaultPath: string | null;
+	/**
+	 * Whether "keep these in the app" is offered. False once the recipient has
+	 * bound an account (0010: `person_claimed`) — the link still opens the
+	 * reveal, but it can no longer move the vault, so the offer would only ever
+	 * be refused.
+	 */
+	readonly claimable: boolean;
 	/** True once this reveal has been opened. The ceremony happens once. */
 	readonly alreadyOpened: boolean;
 	/**

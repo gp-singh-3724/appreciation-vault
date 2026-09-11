@@ -55,9 +55,6 @@ export const load: PageServerLoad = async (event) => {
 
 	return {
 		personId,
-		// `schemaMissing` is a deployment state, not a user error. The page says
-		// so in plain words rather than showing a broken form; see schema.sql.
-		schemaMissing: factors.outcome === 'schemaMissing',
 		factors: factors.outcome === 'ok' ? factors.factors : null,
 		exportSealed
 	};

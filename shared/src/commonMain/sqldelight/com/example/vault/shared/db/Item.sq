@@ -287,3 +287,28 @@ WHERE vault_id = ?
   AND revealed_at IS NOT NULL AND revealed_at <= ?
   AND consent_surfaceable_unprompted = 1
   AND (author_relationship_state IS NULL OR author_relationship_state != 'blocked');
+
+-- ---------------------------------------------------------------------------------------------
+-- Adoption — re-parenting a device-local vault onto the one the server issued.
+--
+-- A phone with no account opens a vault whose id it minted itself (AuthController.
+-- identityOrCreateLocal). When the owner later signs in — or claims the collection made for
+-- them — the server names a DIFFERENT vault, and everything written here has to move onto it
+-- rather than be dropped. See androidApp .../data/adopt/VaultMigration.kt for the transaction
+-- these run inside; none of them is called from anywhere else.
+-- ---------------------------------------------------------------------------------------------
+
+hasItems:
+SELECT COUNT(*) > 0 FROM item WHERE vault_id = ?;
+
+reparentItems:
+UPDATE item SET vault_id = :to WHERE vault_id = :from;
+
+-- The local owner id is a bare UUID the device made up, not a `local:` id, so a create pushed
+-- with it is a foreign-key violation — a dropped op. The claimed person id replaces it.
+reattributeAuthor:
+UPDATE item SET author_person_id = :to WHERE author_person_id = :from;
+
+-- For the adoption log line only. Never rendered (DESIGN.md §13).
+countItems:
+SELECT COUNT(*) FROM item WHERE vault_id = ?;

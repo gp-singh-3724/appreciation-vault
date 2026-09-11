@@ -98,3 +98,21 @@ SELECT COUNT(*) FROM outbox WHERE vault_id = ?;
 
 clearOutbox:
 DELETE FROM outbox WHERE vault_id = ?;
+
+-- ── Adoption (see Item.sq) ──
+
+-- Every op still owed for a vault, oldest first, with no batch limit: a migration has to see all
+-- of them because each `create` carries the item — and its vault id — inside value_json.
+selectAllOutbox:
+SELECT * FROM outbox WHERE vault_id = ? ORDER BY observed_at ASC, client_event_id ASC;
+
+reparentOutbox:
+UPDATE outbox SET vault_id = :to WHERE vault_id = :from;
+
+-- A 'change' whose target is the vault itself names it in target_id as well.
+retargetOutbox:
+UPDATE outbox SET target_id = :to WHERE target_kind = 'vault' AND target_id = :from;
+
+-- The re-encoded payload for one op, after its vault and owner ids have been rewritten.
+rewriteOutboxValue:
+UPDATE outbox SET value_json = ? WHERE client_event_id = ?;

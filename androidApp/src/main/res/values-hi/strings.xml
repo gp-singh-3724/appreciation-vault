@@ -61,6 +61,25 @@
     <!-- First-person in English; agreed with रास्ता here so it carries no gender. -->
     <string name="auth_recovery_link">अंदर जाने का रास्ता नहीं मिल रहा</string>
 
+    <!-- ── आपके लिए एक संग्रह ──
+         Reviewer: the English never says that signing in is how one reads the messages (the
+         link already opens them in a browser); it says what the link does HERE. Verbs agree with
+         लिंक / संग्रह / बातें, never with the reader. -->
+    <string name="auth_claim_link">मुझे एक संग्रह मिला है</string>
+    <string name="auth_claim_prompt">जो लिंक आपको भेजा गया है, उसे यहाँ चिपकाइए। अगले चरण में साइन इन करने से उसकी बातें यहीं, इसी फ़ोन पर, आपकी हो जाती हैं।</string>
+    <string name="auth_claim_continue">आगे बढ़िए</string>
+    <string name="auth_claim_back">पीछे</string>
+    <string name="auth_claim_held">लिंक तैयार है। साइन इन कीजिए, और संग्रह यहीं खुल जाता है।</string>
+    <!-- Reviewer: verbs agree with बातें / लिंक / वॉल्ट, never with the reader. -->
+    <string name="auth_claim_prompt_signed_in">जो लिंक आपको भेजा गया है, उसे यहाँ चिपकाइए। उसकी बातें यहीं, इसी फ़ोन पर, आपकी हो जाती हैं।</string>
+    <string name="auth_claim_no_vault_body">इस खाते का अपना वॉल्ट अभी नहीं है। जब तक नहीं होता, यहाँ लिखी गई बातें सिर्फ़ इसी फ़ोन पर रहती हैं।</string>
+    <string name="auth_claim_no_link">मुझे कोई लिंक नहीं मिला — इस खाते के लिए वॉल्ट बनाइए</string>
+    <string name="auth_claim_error_not_found">यह लिंक किसी संग्रह से मेल नहीं खाया। देखिए कि पूरा लिंक है या नहीं, या भेजने वाले से नया लिंक माँगिए।</string>
+    <string name="auth_claim_error_taken">यह संग्रह पहले ही लिया जा चुका है। अगर वह आप नहीं थे, तो आयोजक को बताइए — वे नया लिंक भेज सकते हैं।</string>
+    <string name="auth_claim_error_not_empty">इस खाते में पहले से एक वॉल्ट है जिसमें चीज़ें रखी हैं, इसलिए संग्रह उसमें नहीं ले जाया जा सकता। हमें लिखिए, कोई इंसान मदद करेगा।</string>
+    <string name="auth_claim_error_not_signed_in">पहले साइन इन कीजिए, फिर लिंक काम आ सकता है।</string>
+    <string name="auth_claim_error_unavailable">यह अभी नहीं हो सका। लिंक अब भी ब्राउज़र में बातें खोल देता है; यहाँ थोड़ी देर बाद फिर कोशिश कीजिए।</string>
+
     <string name="auth_recovery_reassurance">कुछ भी मिटाया नहीं गया है। वॉल्ट हटाए नहीं जाते, और आपके लिए लिखी गई बातें आपके लिए ही लिखी रहती हैं।</string>
 
     <string name="auth_recovery_email_title">जो ईमेल पता इस्तेमाल किया था, उसे आज़माइए</string>

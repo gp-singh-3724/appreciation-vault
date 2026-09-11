@@ -99,6 +99,7 @@ export function revealFixture(token: string): RevealPayload | null {
 		otherContributorCount: Math.max(0, selected.length - 3),
 		messages: selected,
 		vaultPath: `/v/${VAULT_FIXTURE_TOKEN}`,
+		claimable: true,
 		alreadyOpened: false,
 		forcedIntensity: null
 	};

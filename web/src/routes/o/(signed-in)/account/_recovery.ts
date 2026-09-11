@@ -6,8 +6,8 @@
  * so this cannot live in one.
  *
  * Every call runs as the signed-in organizer, on the anon key plus their own
- * access token, so RLS and the GRANTs in `$lib/server/recovery/schema.sql` are
- * the enforcement. The service-role key never comes near this surface
+ * access token, so RLS and the GRANTs in `supabase/migrations/0010_vault_claim.sql`
+ * are the enforcement. The service-role key never comes near this surface
  * (TECH.md §6, and the note at the top of `o/_server/config.ts`).
  */
 import { rpc, type RestContext } from '../../_server/rest';

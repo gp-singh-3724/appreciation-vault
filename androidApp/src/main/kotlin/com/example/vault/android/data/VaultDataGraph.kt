@@ -1,6 +1,7 @@
 package com.example.vault.android.data
 
 import android.content.Context
+import com.example.vault.android.auth.VaultIdentity
 import com.example.vault.android.data.crypto.VaultKeyStore
 import com.example.vault.android.data.db.LocalVaultRow
 import com.example.vault.android.data.db.SqlDelightLocalStore
@@ -27,6 +28,9 @@ import com.example.vault.shared.platform.systemUuidGenerator
 import com.example.vault.shared.sync.SyncEngine
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.TimeZone
 
 /**
@@ -50,16 +54,22 @@ class VaultDataGraph(
     private val vaultId: VaultId,
     private val tokens: AccessTokenProvider,
     /**
-     * The vault the **current session** owns, or null when there is no session or the auth layer
-     * does not know yet.
+     * The identity the **current session** holds, or null when there is no session or the auth
+     * layer does not know yet.
      *
      * Read on every sync run rather than captured, because it changes under a live process: a
      * device that opened a device-local vault offline (`AuthController.identityOrCreateLocal`) and
-     * then signed in is holding one vault id here and a different one there. See [syncDriver].
+     * then signed in is holding one vault id here and a different one there — or the same id,
+     * with no server behind it, when the sign-in's claim was refused. See [syncDriver].
      */
-    private val sessionVaultId: suspend () -> VaultId? = { null },
+    private val sessionIdentity: suspend () -> VaultIdentity? = { null },
     private val clock: Clock = systemClock(),
     private val log: Log = systemLog(),
+    /**
+     * The three things a graph holds that must exist once per process, handed over when a graph
+     * is [rebound] rather than built from cold. Null on every ordinary construction.
+     */
+    private val inherited: Inherited? = null,
 ) {
 
     private val appContext = context.applicationContext
@@ -67,10 +77,11 @@ class VaultDataGraph(
     private val keys: VaultKeyStore by lazy { VaultKeyStore(appContext) }
 
     val database: VaultDatabase by lazy {
-        VaultDatabaseFactory.database(VaultDatabaseFactory.driver(appContext, keys))
+        inherited?.database
+            ?: VaultDatabaseFactory.database(VaultDatabaseFactory.driver(appContext, keys))
     }
 
-    private val http: HttpClient by lazy { SupabaseHttp.client() }
+    private val http: HttpClient by lazy { inherited?.http ?: SupabaseHttp.client() }
 
     val outbox: OutboxStore by lazy { OutboxStore(database) }
 
@@ -102,7 +113,11 @@ class VaultDataGraph(
             // vault the server has never issued. See `SyncDriver.ownsVault` for what would happen
             // if it were pushed anyway; a session whose vault is unknown is not evidence of
             // anything and does not stop a run.
-            ownsVault = { sessionVaultId()?.let { it == vaultId } ?: true },
+            ownsVault = { sessionIdentity()?.let { it.vaultId == vaultId } ?: true },
+            // And a session that owns *this* vault while no server has issued it — a refused
+            // claim leaves the phone signed in over its device-local vault, session and graph
+            // agreeing — must not push either. See `SyncDriver.vaultIsServerIssued`.
+            vaultIsServerIssued = { sessionIdentity()?.serverIssued ?: true },
             // The vault row and the person set have no cursor stream, so the transport fetches them
             // on the first page of each run. This is what tells it a run has begun; without it
             // "first page" would mean "first page ever installed" and the owner's surfacing prefs
@@ -120,7 +135,7 @@ class VaultDataGraph(
      * instances would be two objects with a private opinion about where a photo lives — including
      * about `staging/`, which one of them clears wholesale at start-up.
      */
-    private val blobs: MediaBlobStore by lazy { MediaBlobStore(appContext) }
+    private val blobs: MediaBlobStore by lazy { inherited?.blobs ?: MediaBlobStore(appContext) }
 
     /**
      * The owner's own photos, from the picker to the vault.
@@ -153,6 +168,34 @@ class VaultDataGraph(
     val vault: VaultId get() = vaultId
 
     /**
+     * The same open database, bound to a different vault.
+     *
+     * For adoption (`AppBootstrap.adoptIdentity`): the rows have just been re-parented onto
+     * [newVaultId] inside [database], and every reader and writer on this graph — the repository,
+     * the local store, the sync driver — closes over the *old* id. A new graph over the **same**
+     * connection is the only way to point them at the new one without a second SQLCipher pool on
+     * the same file or a process restart. The blob store and the HTTP client come along for the
+     * same reason: one directory with one opinion about `staging/`, one connection pool.
+     */
+    internal fun rebound(newVaultId: VaultId): VaultDataGraph = VaultDataGraph(
+        context = appContext,
+        config = config,
+        vaultId = newVaultId,
+        tokens = tokens,
+        sessionIdentity = sessionIdentity,
+        clock = clock,
+        log = log,
+        inherited = Inherited(database = database, http = http, blobs = blobs),
+    )
+
+    /** What a rebound graph takes over rather than opens again. */
+    class Inherited internal constructor(
+        val database: VaultDatabase,
+        val http: HttpClient,
+        val blobs: MediaBlobStore,
+    )
+
+    /**
      * Give this vault a `vault` row if the server has not.
      *
      * Called once, from `AppBootstrap.openVault`, off the main thread. See [LocalVaultRow] for why
@@ -174,6 +217,18 @@ class VaultDataGraph(
         @Volatile
         private var instance: VaultDataGraph? = null
 
+        private val installed = MutableStateFlow<VaultDataGraph?>(null)
+
+        /**
+         * The process's graph, as something a composition can follow.
+         *
+         * [peek] answers "now"; this answers "and when it changes". It changes exactly once in
+         * an ordinary process — from null to the opened vault — and once more when an identity
+         * is adopted and the graph is [rebound]. `AppSession.follow` collects it so the adopted
+         * vault reaches the screens without a relaunch.
+         */
+        val current: StateFlow<VaultDataGraph?> = installed.asStateFlow()
+
         /**
          * One graph per process, including the widget's.
          *
@@ -182,8 +237,28 @@ class VaultDataGraph(
          * second Keystore unseal for no gain.
          */
         fun install(graph: VaultDataGraph): VaultDataGraph = synchronized(this) {
-            instance ?: graph.also { instance = it }
+            instance ?: graph.also { instance = it; installed.value = it }
         }
+
+        /**
+         * Swap the process's graph for one [rebound] over the same database.
+         *
+         * The one exception to first-caller-wins, and it is allowed only because a rebound graph
+         * shares the connection it replaces: nothing is opened twice. Callers hand the previous
+         * graph in so that a stale caller — one holding a graph that has already been replaced —
+         * cannot clobber a newer one.
+         */
+        internal fun replace(previous: VaultDataGraph, next: VaultDataGraph): VaultDataGraph =
+            synchronized(this) {
+                val held = instance
+                if (held === previous || held == null) {
+                    instance = next
+                    installed.value = next
+                    next
+                } else {
+                    held
+                }
+            }
 
         /** Null before the owner is known — before sign-in, or in a process that has not set up. */
         fun peek(): VaultDataGraph? = instance

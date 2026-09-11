@@ -61,3 +61,7 @@ ORDER BY reveal_at DESC;
 
 clearCollections:
 DELETE FROM collection WHERE recipient_vault_id = ?;
+
+-- ── Adoption (see Item.sq) ──
+reparentCollections:
+UPDATE collection SET recipient_vault_id = :to WHERE recipient_vault_id = :from;

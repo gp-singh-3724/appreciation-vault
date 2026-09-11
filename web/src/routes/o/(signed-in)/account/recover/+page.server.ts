@@ -22,7 +22,7 @@ import { log } from '$lib/log';
  * service-role key inside an edge worker that also serves unauthenticated
  * links, which `o/_server/config.ts` rules out. Neither is worth it, because
  * this shape gives the same result with no new attack surface at all. The full
- * argument is at the top of `$lib/server/recovery/schema.sql`.
+ * argument is in the header of `supabase/migrations/0010_vault_claim.sql`.
  *
  * ── Why there is no rate limit here ─────────────────────────────────────────
  *
@@ -50,15 +50,12 @@ export const actions: Actions = {
 
 		const result = await redeemRecoveryCode(recoveryRpc(context), typed);
 
-		if (result.outcome === 'schemaMissing') {
-			return fail(503, { outcome: 'unavailable' as const });
-		}
-
 		if (result.outcome === 'adopted') {
-			// The person id cookie now names a person row that has just been
-			// deleted. Leaving it would make every subsequent load look up a
-			// stranger's id and 404 — clearing it sends the next request back
-			// through `resolvePersonId`, which reads the vault they now own.
+			// The person id cookie now names the empty person row that has just
+			// been released. Leaving it would make every subsequent load filter on
+			// a row this account no longer holds — clearing it sends the next
+			// request back through `resolvePersonId`, which reads the vault they
+			// now own.
 			clearPersonId(event);
 			log('info', 'recovery_code_redeemed', { ok: true });
 			return { outcome: 'adopted' as const };

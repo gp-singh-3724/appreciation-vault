@@ -55,6 +55,12 @@ export type ServiceRpcName =
 	/** 0003 — the vault's people: names and locales, never anything they wrote. */
 	| 'sync_people'
 	/**
+	 * 0010 §5 — a reveal secret to (collection, person, vault) ids for the
+	 * reveal route. service_role only; 42501 for anything that is not a live
+	 * reveal link, so the route is not an oracle. Never returns content.
+	 */
+	| 'resolve_recipient_link'
+	/**
 	 * 0008 §6 — promotes a `media_object` from `pending` to `uploaded` once the
 	 * server has verified the object's bytes. service_role only, three
 	 * arguments, no receipt; see `media/commit.ts`.

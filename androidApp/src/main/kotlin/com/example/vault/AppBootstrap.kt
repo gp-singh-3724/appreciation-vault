@@ -13,7 +13,10 @@ import com.example.vault.android.auth.AuthConfig
 import com.example.vault.android.auth.AuthController
 import com.example.vault.android.auth.AuthState
 import com.example.vault.android.auth.VaultIdentity
+import com.example.vault.android.auth.awaitsServerVault
 import com.example.vault.android.data.VaultDataGraph
+import com.example.vault.android.data.adopt.VaultAdoption
+import com.example.vault.android.data.adopt.VaultMigration
 import com.example.vault.android.data.crypto.VaultKeyUnavailableException
 import com.example.vault.android.data.remote.AccessTokenProvider
 import com.example.vault.android.data.remote.SupabaseConfig
@@ -22,10 +25,20 @@ import com.example.vault.android.work.BackgroundVault
 import com.example.vault.android.work.VaultWork
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import com.example.vault.shared.platform.LogEvent
+import com.example.vault.shared.platform.LogKey
+import com.example.vault.shared.platform.info
+import com.example.vault.shared.platform.logFields
+import com.example.vault.shared.platform.systemLog
+import com.example.vault.shared.platform.warn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
+import java.util.TimeZone
 
 /**
  * The two objects that outlive every screen, and the one place they are made.
@@ -132,11 +145,13 @@ object AppBootstrap {
                 // Not the session token captured now: a token expires, and the provider is asked
                 // again on every call so a refresh in the auth layer is picked up here.
                 tokens = AccessTokenProvider { auth(app).accessToken() },
-                // Which vault the *session* is for, asked fresh on every sync run rather than
+                // Which identity the *session* holds, asked fresh on every sync run rather than
                 // captured here — a sign-in that happens later in this process changes the answer
                 // without changing the vault this graph is bound to. `SyncDriver.ownsVault` says
-                // at length what happens if a run pushes into the wrong one.
-                sessionVaultId = { auth(app).authState.value.identity?.vaultId },
+                // at length what happens if a run pushes into the wrong one, and
+                // `SyncDriver.vaultIsServerIssued` what happens if it pushes into one the server
+                // never issued.
+                sessionIdentity = { auth(app).authState.value.identity },
             ),
         )
         // Touch the lazies that open the database while we are still off the main thread.
@@ -150,6 +165,126 @@ object AppBootstrap {
 
     /** The vault, if it has been opened. Null before sign-in and on a fresh install. */
     fun vaultOrNull(): VaultDataGraph? = VaultDataGraph.peek()
+
+    /**
+     * Take on [to] as the vault this device holds, carrying across whatever [from] held.
+     *
+     * The third door, and the one `installGraph`'s KDoc used to say did not exist: *"the graph is
+     * bound to the vault it was installed with for the life of the process"*. It still is — but
+     * a sign-in or a claim can resolve a **different** vault than the device-local one already
+     * open, and until this existed that left two ids disagreeing for the rest of the process: the
+     * graph reading and writing the local vault, the session naming the server's, and
+     * `SyncDriver.ownsVault` (rightly) refusing to push between them. The owner's notes were safe
+     * on disk and unreachable by any server, forever.
+     *
+     * So: the rows move ([VaultMigration], one transaction), the graph is rebound over the same
+     * connection ([VaultDataGraph.rebound] — no second SQLCipher pool), and a sync is asked for so
+     * the moved outbox drains into the vault the server will actually keep. An **empty** local
+     * vault is simply replaced; a non-empty one is migrated, never dropped.
+     *
+     * Throws if the migration does, in which case nothing has changed: the transaction rolled
+     * back and the graph was not swapped. The caller keeps the old identity and says nothing to
+     * the owner beyond "not right now" — the vault they can see is still whole.
+     */
+    suspend fun adoptIdentity(
+        context: Context,
+        from: VaultIdentity?,
+        to: VaultIdentity,
+    ): VaultDataGraph {
+        val app = context.applicationContext
+        val log = systemLog()
+        val result = withContext(Dispatchers.IO) {
+            VaultAdoption.perform(
+                from = from,
+                to = to,
+                peek = ::vaultOrNull,
+                vaultOf = { it.vault },
+                open = { identity -> installGraph(app, identity) },
+                migrate = { graph, source, target ->
+                    try {
+                        VaultMigration.adopt(
+                            db = graph.database,
+                            from = source,
+                            to = target,
+                            timezone = TimeZone.getDefault().id,
+                        )
+                    } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
+                        // The class name only; a SQLite message can carry a path (`TECH.md` §6).
+                        log.warn(
+                            LogEvent.VAULT_ADOPTION_FAILED,
+                            logFields { put(LogKey.VAULT_ID, target.vaultId) },
+                        )
+                        throw failure
+                    }
+                },
+                rebind = { graph, identity ->
+                    val next = graph.rebound(identity.vaultId)
+                    val installed = VaultDataGraph.replace(previous = graph, next = next)
+                    installed.ensureVaultRow(identity.personId)
+                    installed
+                },
+            )
+        }
+        when (result) {
+            is VaultAdoption.Result.Adopted -> {
+                log.info(
+                    LogEvent.VAULT_ADOPTED,
+                    logFields {
+                        put(LogKey.VAULT_ID, to.vaultId)
+                        when (val moved = result.outcome) {
+                            VaultMigration.Outcome.Replaced -> put(LogKey.OUTCOME, Adoption.REPLACED)
+                            is VaultMigration.Outcome.Migrated -> {
+                                put(LogKey.OUTCOME, Adoption.MIGRATED)
+                                put(LogKey.ROW_COUNT, moved.items)
+                            }
+                        }
+                    },
+                )
+                // The moved outbox is owed to the server's vault now; and a claimed vault has
+                // revealed messages waiting to be pulled into it.
+                VaultWork.syncNow(app)
+            }
+
+            // `installGraph` already scheduled nothing; `openVault` is the door that does, and
+            // a device that reached here through `Opened` has no Activity asking for a schedule.
+            is VaultAdoption.Result.Opened -> VaultWork.syncNow(app)
+            is VaultAdoption.Result.Unchanged -> Unit
+        }
+        return result.graph
+    }
+
+    /**
+     * One sync run, now, in the caller's coroutine — the exception to "nothing waits for the
+     * network", made once and on purpose.
+     *
+     * After a claim the vault the owner is about to land in is the server's, and the messages
+     * written for them are on the server. `VaultWork.syncNow` would fetch them a few seconds
+     * later, which is a few seconds of "There is nothing here yet" in front of somebody who was
+     * just told there is. The sign-in screen is already waiting on the network; waiting one more
+     * round trip there, with a bound, is cheaper than the empty state being the first thing they
+     * see. Bounded, best-effort, and silent on failure: the scheduled sync follows regardless.
+     */
+    suspend fun pullNow(context: Context, timeoutMs: Long = FIRST_PULL_TIMEOUT_MS) {
+        val graph = vaultOrNull() ?: return
+        withTimeoutOrNull(timeoutMs) {
+            withContext(Dispatchers.IO) {
+                try {
+                    graph.syncDriver.runOnce()
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (@Suppress("TooGenericExceptionCaught") _: Throwable) {
+                    // `runOnce` classifies its own failures; anything that escapes is a bug in
+                    // the run, and the scheduled sync below is the retry.
+                }
+            }
+        }
+        VaultWork.syncNow(context.applicationContext)
+    }
+
+    private const val FIRST_PULL_TIMEOUT_MS = 20_000L
+
+    /** For the log line: which of the two things [adoptIdentity] did. */
+    private enum class Adoption { REPLACED, MIGRATED }
 
     /**
      * The export feature, wired to this process's one vault and its one [AuthController].
@@ -291,13 +426,58 @@ class AppSession internal constructor(
     /** True only on a device that has never held a vault. Not "signed out" — see the class KDoc. */
     val neverHadAVault: Boolean get() = state !is AuthState.Loading && identity == null
 
+    /**
+     * Signed in, over a vault no server has issued. See [awaitsServerVault]: the state a refused
+     * claim leaves behind, in which sync is off and nothing written here reaches the server until
+     * the account is bound to a collection or given a vault of its own. `MainActivity` keeps the
+     * claim step reachable while this is true.
+     */
+    val awaitingServerVault: Boolean get() = state.awaitsServerVault
+
     /** Read the session off disk, then open the vault behind it. Runs off the main thread. */
     suspend fun start() {
         // `restore` reads the session store, which unseals through the Keystore too. It gets the
         // same guard as the vault: a Keystore that will not answer must not crash the launch.
         when (val restored = guardVaultOpen { withContext(Dispatchers.IO) { auth.restore() } }) {
-            is VaultOpenAttempt.Opened -> adopt(restored.vault)
+            is VaultOpenAttempt.Opened -> {
+                adopt(restored.vault)
+                // Signed in: ask, once, whether the server still says this is the vault. A claim
+                // made on the web after this phone signed in, or a recovery that released the
+                // empty account this phone provisioned, moves the account with no word to the
+                // device. After the vault is open and behind the first frame — the answer, when
+                // it differs, is applied through `adopt` below like any other state.
+                if (restored.vault is AuthState.SignedIn) {
+                    guardVaultOpen { auth.refreshIdentity() }
+                }
+            }
+
             is VaultOpenAttempt.Failed -> vaultFailure = restored.failure
+        }
+    }
+
+    /**
+     * Keep [state] and [vault] in step with the auth layer for as long as the composition lives.
+     *
+     * The auth controller changes its own state from places this class does not call — a refresh
+     * that is rejected, an identity adopted after a claim — and until this existed the screens
+     * only learned about them by way of the next explicit [adopt]. Collecting is what makes an
+     * adopted vault land in front of the owner without a relaunch.
+     */
+    suspend fun follow() {
+        coroutineScope {
+            launch {
+                auth.authState.collect { next ->
+                    if (next !is AuthState.Loading) adopt(next)
+                }
+            }
+            launch {
+                // The graph itself, when it is swapped for one rebound to an adopted identity.
+                // The auth state may not change at all at that moment — it was already naming
+                // the new vault before the rows moved — so the graph is followed in its own right.
+                VaultDataGraph.current.collect { graph ->
+                    if (graph != null && vault != null && graph !== vault) vault = graph
+                }
+            }
         }
     }
 
@@ -311,10 +491,18 @@ class AppSession internal constructor(
      */
     private val opening = Mutex()
 
-    /** Take a state the auth layer just produced — a sign-in, or a sign-out. */
+    /** Take a state the auth layer just produced — a sign-in, a sign-out, an adopted identity. */
     suspend fun adopt(next: AuthState) {
         state = next
-        if (vault != null) return
+        if (vault != null) {
+            // The process's graph can have been swapped underneath this one: an identity the
+            // server resolved differed from the vault this phone held, and `AppBootstrap.
+            // adoptIdentity` rebound the graph over the same database. The composition keys its
+            // host on this property, so picking the swap up here is what puts the adopted vault —
+            // and everything migrated into it — in front of the owner.
+            AppBootstrap.vaultOrNull()?.let { current -> if (current !== vault) vault = current }
+            return
+        }
         opening.withLock {
             // Re-checked under the lock, because two adopts can both pass the check above.
             // Opening twice is not merely wasteful: with no session both would call

@@ -134,17 +134,33 @@ export function callbackUrl(event: RequestEvent): string {
 /**
  * Only same-origin, /o-scoped paths are ever stored. An absolute URL here would
  * turn the sign-in page into an open redirector.
+ *
+ * A path MAY carry a query string, and one route depends on it:
+ * `/o/account/claim?token=…` is where the reveal page sends a recipient who
+ * has never signed in. They go out through /o/signin and come back through
+ * /o/auth/callback, and the token has to survive that round trip or the
+ * claim lands on an empty form. It travels in this httpOnly cookie, never in
+ * the sign-in URL and never in GoTrue's `redirect_to`.
  */
 export function rememberReturnTo(cookies: Cookies, path: string, secure: boolean): void {
-	const safe = path.startsWith('/o/') || path === '/o' ? path : '/o';
-	cookies.set(RETURN_TO, safe, options(secure, PKCE_MAX_AGE));
+	cookies.set(RETURN_TO, safeReturnTo(path), options(secure, PKCE_MAX_AGE));
 }
 
 export function takeReturnTo(cookies: Cookies): string {
 	const value = cookies.get(RETURN_TO);
 	cookies.delete(RETURN_TO, { path: COOKIE_PATH });
-	if (!value) return '/o';
-	return value.startsWith('/o/') || value === '/o' ? value : '/o';
+	return value ? safeReturnTo(value) : '/o';
+}
+
+/**
+ * `/o`, or a path under it, with an optional same-URL query string. Anything
+ * with a scheme, a host, or a protocol-relative `//` is replaced by `/o`.
+ */
+function safeReturnTo(value: string): string {
+	if (value === '/o') return value;
+	if (!value.startsWith('/o/') && !value.startsWith('/o?')) return '/o';
+	if (value.startsWith('//')) return '/o';
+	return value;
 }
 
 /** Builds the Google authorize URL and stashes the PKCE verifier. */
@@ -344,6 +360,12 @@ export async function requireAccessToken(
 ): Promise<string> {
 	const token = await liveAccessToken(event, config);
 	if (token) return token;
-	rememberReturnTo(event.cookies, event.url.pathname, event.url.protocol === 'https:');
+	// Path AND query: see rememberReturnTo — the claim page's token lives in
+	// the query, and dropping it here is what would lose it.
+	rememberReturnTo(
+		event.cookies,
+		event.url.pathname + event.url.search,
+		event.url.protocol === 'https:'
+	);
 	redirect(303, '/o/signin');
 }

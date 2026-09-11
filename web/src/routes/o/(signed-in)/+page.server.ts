@@ -12,5 +12,9 @@ import { listCollections } from '../_server/data';
  */
 export const load: PageServerLoad = async (event) => {
 	const { context, personId } = await requireOrganizer(event);
-	return { collections: await listCollections(context, personId) };
+	return {
+		collections: await listCollections(context, personId),
+		/** Set by /o/account/claim on the redirect after a successful claim. */
+		justClaimed: event.url.searchParams.get('claimed') === '1'
+	};
 };

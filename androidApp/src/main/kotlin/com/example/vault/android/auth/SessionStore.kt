@@ -27,7 +27,8 @@ import javax.crypto.spec.GCMParameterSpec
  * word — the phone is the copy an attacker reaches — so it is encrypted with AES-256/GCM under a
  * non-exportable Android Keystore key, exactly as the database passphrase is.
  *
- * **The [VaultIdentity] is not.** It is two opaque UUIDs, it describes nothing, and it is the one
+ * **The [VaultIdentity] is not.** It is two opaque UUIDs and a flag saying whether a server
+ * issued them ([VaultIdentity.serverIssued]), it describes nothing, and it is the one
  * thing the app needs *before* it can do anything at all: C1 says the vault opens offline, and
  * the local read path cannot run a query without a [VaultId]. Keeping it in the clear means a
  * launch with a wiped Keystore entry still opens the owner's vault read-only instead of showing
@@ -129,13 +130,20 @@ class SessionStore(context: Context) {
     fun readIdentity(): VaultIdentity? {
         val person = prefs.getString(KEY_PERSON_ID, null) ?: return null
         val vault = prefs.getString(KEY_VAULT_ID, null) ?: return null
-        return runCatching { VaultIdentity(PersonId(person), VaultId(vault)) }.getOrNull()
+        // Absent — an identity written by a build before this flag existed — reads as NOT
+        // server-issued. That is the safe side: sync waits for one `refreshIdentity` to confirm
+        // the vault, which a signed-in launch does anyway, rather than pushing a possibly
+        // device-minted vault's outbox into a server that would drop it.
+        val issued = prefs.getBoolean(KEY_SERVER_ISSUED, false)
+        return runCatching { VaultIdentity(PersonId(person), VaultId(vault), serverIssued = issued) }
+            .getOrNull()
     }
 
     fun writeIdentity(identity: VaultIdentity) {
         prefs.edit()
             .putString(KEY_PERSON_ID, identity.personId.value)
             .putString(KEY_VAULT_ID, identity.vaultId.value)
+            .putBoolean(KEY_SERVER_ISSUED, identity.serverIssued)
             .commit()
     }
 
@@ -147,7 +155,7 @@ class SessionStore(context: Context) {
      * [clearSession] by more than a boolean.
      */
     fun clearIdentity() {
-        prefs.edit().remove(KEY_PERSON_ID).remove(KEY_VAULT_ID).commit()
+        prefs.edit().remove(KEY_PERSON_ID).remove(KEY_VAULT_ID).remove(KEY_SERVER_ISSUED).commit()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -245,5 +253,7 @@ class SessionStore(context: Context) {
         const val KEY_SIGN_OUT_REASON = "sign_out_reason"
         const val KEY_PERSON_ID = "person_id"
         const val KEY_VAULT_ID = "vault_id"
+        /** See [VaultIdentity.serverIssued]. */
+        const val KEY_SERVER_ISSUED = "vault_server_issued"
     }
 }

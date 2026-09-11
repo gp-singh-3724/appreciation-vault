@@ -30,7 +30,7 @@
 	back={{ href: '/o/account', label: 'Back to getting back in' }}
 	eyebrow="Getting back in"
 	title="Hand a vault over"
-	lede="When you started a collection, a vault was made for the person it is for — even though they had never heard of any of this. This is how they take it."
+	lede="When you started a collection, a vault was made for the person it is for — their link is normally how they take it. This is a code for when the link is lost."
 >
 	{#if form?.outcome === 'issued'}
 		<Card>
@@ -48,8 +48,9 @@
 			missing, make another and the old one stops working.
 		</Note>
 		<Note tone="quiet">
-			Tell them to sign in here with any address they use, then go to “I have a handover code”.
-			After that the vault is theirs and you cannot take it back — which is the point.
+			Tell them to sign in here with any address they use, then go to “Keep these in the app”
+			and type it in. After that the vault is theirs and you cannot take it back — which is
+			the point.
 		</Note>
 	{:else}
 		{#if data.collections.length === 0}
@@ -59,8 +60,8 @@
 			</Card>
 		{:else}
 			<Note tone="quiet">
-				Pick who you are handing over to. If they have already signed in, their vault is
-				theirs and this will say so.
+				Pick who you are handing over to. If they have already claimed their vault with the
+				link, it is theirs and this will say so.
 			</Note>
 			{#each data.collections as collection (collection.id)}
 				<Card sunken>
@@ -79,8 +80,6 @@
 				{form.recipientName || 'They'} already signed in and the vault is theirs. Nothing to
 				hand over, and nothing you can do from here — which is how it should be.
 			</Note>
-		{:else if form?.outcome === 'unavailable'}
-			<Note tone="marked">Handovers are not switched on in this deployment yet.</Note>
 		{:else if form?.outcome === 'refused'}
 			<Note tone="marked">That did not work. Try again in a moment.</Note>
 		{/if}

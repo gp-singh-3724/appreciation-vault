@@ -95,7 +95,8 @@ test('only revealed + approved + not-hidden items of THIS collection are rendere
 		collection,
 		records: records(items),
 		sign: noPhotos,
-		vaultPath: '/v/x.y'
+		vaultPath: '/v/x.y',
+		claimable: true
 	});
 	assert.ok(payload);
 	assert.deepEqual(
@@ -116,7 +117,8 @@ test('a collection that has not revealed resolves to nothing — not to an early
 			collection: { ...collection, state },
 			records: records([item('i1')]),
 			sign: noPhotos,
-			vaultPath: null
+			vaultPath: null,
+			claimable: true
 		});
 		assert.equal(payload, null, state);
 	}
@@ -132,7 +134,8 @@ test("the token's ids are re-checked against the collection row", async () => {
 			collection: row,
 			records: records([item('i1')]),
 			sign: noPhotos,
-			vaultPath: null
+			vaultPath: null,
+			claimable: true
 		});
 		assert.equal(payload, null);
 	}
@@ -149,7 +152,8 @@ test('THE ONE THAT MATTERS: an item without an opened body refuses the whole ren
 			collection,
 			records: { ...partial, bodies },
 			sign: noPhotos,
-			vaultPath: null
+			vaultPath: null,
+			claimable: true
 		}),
 		(error: unknown) => error instanceof RevealUnavailable && error.code === 'body_missing'
 	);
@@ -168,7 +172,8 @@ test('the sealed line names at most three and counts the rest as an integer for 
 		collection,
 		records: records(items),
 		sign: noPhotos,
-		vaultPath: null
+		vaultPath: null,
+		claimable: true
 	});
 	assert.ok(payload);
 	assert.deepEqual(payload.namedContributors, ['Priya', 'Arjun', 'Sana']);
@@ -198,7 +203,8 @@ test('only an UPLOADED object becomes a photo, and its URL is minted per render'
 			signed.push(key);
 			return `https://signed.example/${key}?sig`;
 		},
-		vaultPath: null
+		vaultPath: null,
+		claimable: true
 	});
 	assert.ok(payload);
 	assert.equal(payload.messages[0]!.photoUrl, null);
@@ -259,7 +265,8 @@ test('a reveal token presented to the vault assembler, or vice versa, is nothing
 			collection,
 			records: records([item('i1')]),
 			sign: noPhotos,
-			vaultPath: null
+			vaultPath: null,
+			claimable: true
 		}),
 		null
 	);

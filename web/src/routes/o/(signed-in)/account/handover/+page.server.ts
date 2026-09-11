@@ -9,9 +9,13 @@ import { log } from '$lib/log';
 /**
  * Hand a vault over to the person it was made for.
  *
- * The organizer's half of the claim. `create_collection` (0005) makes a person
- * with no account and a vault they own; everything the contributors write goes
- * into it. This is how that vault reaches them.
+ * The spare key. `create_collection` (0005) makes a person with no account and
+ * a vault they own; everything the contributors write goes into it. The
+ * ordinary way that vault reaches them is the reveal link (0010: the link is
+ * the claim authority, "keep these in the app" on the reveal page). This is
+ * for a recipient who has lost that link, or never got it: a code they type on
+ * /o/account/claim instead. It is a `recipient_link` of kind `handover` — it
+ * claims exactly as the link does, and it never opens the reveal page.
  *
  * ── Why the list is not filtered to "recipients without an account" ─────────
  *
@@ -44,9 +48,6 @@ export const actions: Actions = {
 
 		const result = await createVaultClaim(recoveryRpc(context), collectionId);
 
-		if (result.outcome === 'schemaMissing') {
-			return fail(503, { outcome: 'unavailable' as const });
-		}
 		if (result.outcome === 'alreadyHasAccount') {
 			return fail(400, { outcome: 'already_has_account' as const, recipientName });
 		}

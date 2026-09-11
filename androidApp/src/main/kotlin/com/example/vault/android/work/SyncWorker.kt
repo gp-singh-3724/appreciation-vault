@@ -78,6 +78,11 @@ class SyncWorker(
             // untouched and still queued. Success, for the same reason as not being signed in.
             SyncResult.VaultNotTheSession -> Result.success()
 
+            // The session's own vault is one the server never issued — a refused claim left the
+            // phone signed in over its device-local vault. Pushing would drop every op; a claim
+            // or a provision, not time, is what changes it. Success, as above.
+            SyncResult.VaultNotIssued -> Result.success()
+
             is SyncResult.Transient -> Result.retry()
 
             is SyncResult.Rejected -> Result.failure()

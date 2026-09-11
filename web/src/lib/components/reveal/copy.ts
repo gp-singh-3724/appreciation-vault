@@ -139,6 +139,11 @@ const STRINGS = {
 		reveal_settled_title: 'These are yours now.',
 		reveal_settled_body: 'They will be here whenever you want them.',
 		reveal_settled_vault: 'Open your vault',
+		/*
+		 * The one way out of the web and into the app. Phrased as a place to go,
+		 * like the vault link above it — never as a task, never with a badge.
+		 */
+		reveal_settled_keep: 'Keep these in the app',
 		reveal_sound: 'Sound',
 		reveal_sound_on: 'on',
 		reveal_sound_off: 'off',
@@ -167,6 +172,8 @@ const STRINGS = {
 		reveal_settled_title: 'ये अब आपके हैं।',
 		reveal_settled_body: 'जब भी मन हो, ये यहीं मिलेंगे।',
 		reveal_settled_vault: 'अपना वॉल्ट खोलिए',
+		// "इन्हें … रखिए" — इन्हें is the messages, so nothing agrees with the reader (§6.1).
+		reveal_settled_keep: 'इन्हें ऐप में रखिए',
 		reveal_sound: 'आवाज़',
 		reveal_sound_on: 'चालू',
 		reveal_sound_off: 'बंद',

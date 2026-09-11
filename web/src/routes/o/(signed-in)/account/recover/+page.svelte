@@ -77,11 +77,6 @@
 				code from that account. Your code has not been used up — it still works.
 			</Note>
 			<Button variant="quiet" href="/o/signout">Sign out</Button>
-		{:else if form?.outcome === 'unavailable'}
-			<Note tone="marked">
-				Recovery codes are not switched on in this deployment yet. Nothing is wrong with your
-				code.
-			</Note>
 		{:else if form?.outcome && form.outcome !== 'no_such_code'}
 			<Note tone="marked">That did not work. Try again in a moment.</Note>
 		{/if}

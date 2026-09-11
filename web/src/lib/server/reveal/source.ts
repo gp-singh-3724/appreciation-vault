@@ -263,6 +263,8 @@ export interface AssembleRevealInput {
 	readonly sign: PhotoSigner;
 	/** `/v/<token>` for the same recipient, or null when it could not be minted. */
 	readonly vaultPath: string | null;
+	/** False once the recipient has bound an account (0010 `person_claimed`). */
+	readonly claimable: boolean;
 }
 
 /**
@@ -303,6 +305,7 @@ export async function assembleReveal(input: AssembleRevealInput): Promise<Reveal
 		otherContributorCount: others,
 		messages,
 		vaultPath: input.vaultPath,
+		claimable: input.claimable,
 		alreadyOpened: false,
 		forcedIntensity: null
 	};

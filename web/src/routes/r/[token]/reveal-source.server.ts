@@ -5,18 +5,20 @@
  * knows anything about tokens, storage or keys. The work itself lives in
  * `$lib/server/reveal/*`, so it can be tested without a request:
  *
- *   token.ts    the recipient capability — signed server-side, verified here,
- *               bound to one person, one vault and one collection
- *   store.ts    service_role reads: projections without content columns, and
- *               `open_for_export()` (0006) — gated to revealed items, audited
+ *   secret.ts   the reveal secret's shape — an opaque, hash-stored secret
+ *               (`recipient_link`, 0010), resolved to ids by the database
+ *   store.ts    service_role reads: `resolve_recipient_link()` (0010), then
+ *               projections without content columns, and `open_for_export()`
+ *               (0006) — gated to revealed items, audited
  *   open.ts     the envelope, byte-identical to the worker's
  *   source.ts   the product rules: revealed + approved + not hidden, nothing
  *               dropped silently, no numerals
  *
  * Four things are true of this path and none of them are optional:
  *
- * 1. The token is verified before anything is read, and its claims are then
- *    re-verified by the database (`open_for_export` refuses a person who does
+ * 1. The secret is resolved by the database before anything is read — one
+ *    42501 for missing, revoked, expired and handover alike — and the ids it
+ *    yields are then re-verified (`open_for_export` refuses a person who does
  *    not own the vault; the collection is checked against both ids).
  * 2. The lookup is rate limited (`+page.server.ts`): an open link is an abuse
  *    vector (TECH.md §6).
@@ -38,10 +40,8 @@ import type { PlatformLike } from '$lib/server/env';
 import { fixturesEnabled, revealDeps } from '$lib/server/reveal/deps.server';
 import { revealFixture } from '$lib/server/reveal/fixtures';
 import { resolveReveal } from '$lib/server/reveal/resolve';
+import { isWellFormedRevealSecret } from '$lib/server/reveal/secret';
 import { RevealUnavailable } from '$lib/server/reveal/source';
-import { isWellFormedToken } from '$lib/server/reveal/token';
-
-export { isWellFormedToken };
 
 /**
  * Resolves a reveal link to what may be rendered.
@@ -67,7 +67,7 @@ export async function resolveRevealForRequest(
 		if (fixture) return fixture;
 	}
 
-	if (!isWellFormedToken(token)) error(404, 'link_not_valid');
+	if (!isWellFormedRevealSecret(token)) error(404, 'link_not_valid');
 
 	const deps = revealDeps(platform);
 	if (deps === null) error(503, 'not_right_now');

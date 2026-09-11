@@ -1,11 +1,14 @@
 /**
  * Run:  make web-test
  *
- * Token → payload with a faked store. Two things this proves that source.ts
+ * Secret → payload with a faked store. Three things this proves that source.ts
  * cannot: that a SEALED body opens through the one envelope format and lands
- * on the card, and that a collection which has not revealed never reaches
+ * on the card; that a collection which has not revealed never reaches
  * `open_for_export` — so no key is touched and no audit row is written for a
- * birthday that has not happened.
+ * birthday that has not happened; and that the reveal secret is resolved by
+ * the database (0010 `resolve_recipient_link`) and nowhere else — a secret the
+ * store does not know is "not a link", and a handover code never opens the
+ * reveal even though it is the same table.
  */
 
 import { test } from 'node:test';
@@ -17,14 +20,26 @@ import { LocalDevKeyWrapper, wrapContext } from '../crypto/keywrapper.ts';
 import type { ExportRow } from './open.ts';
 import { resolveReveal, resolveVault } from './resolve.ts';
 import { RevealUnavailable, type CollectionRow, type ItemRow } from './source.ts';
-import { ServiceRoleError, type RecipientStore } from './store.ts';
-import { mintRecipientToken } from './token.ts';
+import { ServiceRoleError, type RecipientLinkRow, type RecipientStore } from './store.ts';
 
 const KEY = crypto.getRandomValues(new Uint8Array(32));
 const VAULT = '11111111-1111-4111-8111-111111111111';
 const PERSON = '22222222-2222-4222-8222-222222222222';
 const COLLECTION = '33333333-3333-4333-8333-333333333333';
 const ITEM = '55555555-5555-4555-8555-555555555555';
+const LINK = '66666666-6666-4666-8666-666666666666';
+/** What app.mint_secret() produces: two uuids without dashes, 64 hex characters. */
+const SECRET = 'a'.repeat(32) + 'b'.repeat(32);
+const HANDOVER_CODE = 'c'.repeat(64);
+
+const liveLink: RecipientLinkRow = {
+	link_id: LINK,
+	kind: 'reveal',
+	collection_id: COLLECTION,
+	person_id: PERSON,
+	vault_id: VAULT,
+	person_claimed: false
+};
 
 const DEV_ENV = {
 	APP_ENV: 'test',
@@ -59,8 +74,22 @@ interface Calls {
 	openForExport: number;
 }
 
-function fakeStore(exportRows: ExportRow[], calls: Calls, state = 'revealed'): RecipientStore {
+function fakeStore(
+	exportRows: ExportRow[],
+	calls: Calls,
+	state = 'revealed',
+	link: RecipientLinkRow = liveLink
+): RecipientStore {
 	return {
+		async resolveRecipientLink(secret) {
+			// The database answers one 42501 for missing, revoked, expired and
+			// wrong-kind alike; the fake does the same for anything it was not
+			// told about. A handover code resolves as its own kind, as 0010 does
+			// not (it refuses) — the stricter fake proves resolve.ts refuses too.
+			if (secret === SECRET) return link;
+			if (secret === HANDOVER_CODE) return { ...link, kind: 'handover' };
+			throw new ServiceRoleError('rpc.resolve_recipient_link', 403, '42501');
+		},
 		async collection() {
 			return { ...collection, state };
 		},
@@ -106,12 +135,7 @@ async function sealedRow(wrapper: LocalDevKeyWrapper): Promise<ExportRow> {
 }
 
 async function revealToken(): Promise<string> {
-	return mintRecipientToken(KEY, {
-		kind: 'reveal',
-		collectionId: COLLECTION,
-		vaultId: VAULT,
-		personId: PERSON
-	});
+	return SECRET;
 }
 
 test('a sealed body opens through the envelope and lands on the card', async () => {
@@ -129,6 +153,7 @@ test('a sealed body opens through the envelope and lands on the card', async () 
 	assert.equal(payload.messages[0]!.whyItMattered, 'It was the right thing.');
 	assert.equal(payload.messages[0]!.authorName, 'Priya');
 	assert.match(payload.vaultPath ?? '', /^\/v\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+	assert.equal(payload.claimable, true);
 	assert.equal(calls.openForExport, 1);
 });
 
@@ -266,6 +291,85 @@ test('the vault path minted by the reveal opens the same vault', async () => {
 	const vault = await resolveVault(vaultToken, deps);
 	assert.equal(vault?.recipientName, 'Ananya');
 	assert.equal(vault?.messages.length, 1);
-	// And the reveal token itself does not open the vault.
+	// And the reveal secret itself does not open the vault: it is a row, not a
+	// signed vault capability.
 	assert.equal(await resolveVault(await revealToken(), deps), null);
+});
+
+test('a secret the database does not know is "not a link", and touches nothing', async () => {
+	const calls = { openForExport: 0 };
+	const deps = {
+		sessionKey: KEY,
+		store: fakeStore([], calls),
+		sign: async () => null,
+		wrapper: () => {
+			throw new Error('unreachable');
+		}
+	};
+	for (const bad of ['d'.repeat(64), 'abc', '', 'dev-preview-birthday', `${SECRET}.x`]) {
+		assert.equal(await resolveReveal(bad, deps), null, bad);
+	}
+	assert.equal(calls.openForExport, 0);
+});
+
+test('a handover code is claim authority only: it never opens the reveal', async () => {
+	const calls = { openForExport: 0 };
+	const payload = await resolveReveal(HANDOVER_CODE, {
+		sessionKey: KEY,
+		store: fakeStore([], calls),
+		sign: async () => null,
+		wrapper: () => {
+			throw new Error('unreachable');
+		}
+	});
+	assert.equal(payload, null);
+	assert.equal(calls.openForExport, 0);
+});
+
+test('once the recipient has bound an account, the reveal still opens but is no longer claimable', async () => {
+	const calls = { openForExport: 0 };
+	const payload = await resolveReveal(SECRET, {
+		sessionKey: KEY,
+		store: fakeStore(
+			[
+				{
+					item_id: ITEM,
+					body: { what_happened: 'plain', why_it_mattered: '' },
+					body_sealed: null,
+					body_key_version: null,
+					wrapped_dek: null,
+					wrap_alg: null,
+					kms_key_id: null
+				}
+			],
+			calls,
+			'revealed',
+			{ ...liveLink, person_claimed: true }
+		),
+		sign: async () => null,
+		wrapper: () => {
+			throw new Error('unreachable');
+		}
+	});
+	assert.ok(payload);
+	assert.equal(payload.messages.length, 1);
+	assert.equal(payload.claimable, false);
+});
+
+test('the database being unreachable while resolving the secret is "not right now"', async () => {
+	const store = fakeStore([], { openForExport: 0 });
+	store.resolveRecipientLink = async () => {
+		throw new ServiceRoleError('rpc.resolve_recipient_link', 0, 'transport_failed');
+	};
+	await assert.rejects(
+		resolveReveal(SECRET, {
+			sessionKey: KEY,
+			store,
+			sign: async () => null,
+			wrapper: () => {
+				throw new Error('unreachable');
+			}
+		}),
+		(error: unknown) => error instanceof RevealUnavailable && error.code === 'store_failed'
+	);
 });

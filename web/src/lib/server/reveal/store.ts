@@ -20,7 +20,24 @@ import { readRows, serviceRpc, ServiceRoleError, type ServiceRoleConfig } from '
 import type { ExportRow } from './open';
 import type { CollectionRow, ItemMediaRow, ItemRow, MediaObjectRow, PersonRow } from './source';
 
+/** What `resolve_recipient_link` (0010 §5) answers for a live reveal link. Ids only. */
+export interface RecipientLinkRow {
+	readonly link_id: string;
+	readonly kind: 'reveal' | 'handover';
+	readonly collection_id: string;
+	readonly person_id: string;
+	readonly vault_id: string;
+	/** True once the recipient has bound an account: the claim is done. */
+	readonly person_claimed: boolean;
+}
+
 export interface RecipientStore {
+	/**
+	 * The reveal secret → ids. Throws ServiceRoleError with `isForbidden` for
+	 * anything that is not a live reveal link (missing, revoked, expired, a
+	 * handover code) — one answer, so the caller renders one 404.
+	 */
+	resolveRecipientLink(secret: string): Promise<RecipientLinkRow>;
 	collection(collectionId: string): Promise<CollectionRow | null>;
 	people(vaultId: string): Promise<PersonRow[]>;
 	revealedItems(vaultId: string): Promise<ItemRow[]>;
@@ -58,6 +75,35 @@ export function serviceRoleStore(
 	fetchImpl: typeof fetch = fetch
 ): RecipientStore {
 	return {
+		async resolveRecipientLink(secret) {
+			const row = await serviceRpc(
+				config,
+				'resolve_recipient_link',
+				{ p_secret: secret },
+				fetchImpl
+			);
+			const link = row as Partial<RecipientLinkRow> | null;
+			if (
+				typeof link !== 'object' ||
+				link === null ||
+				typeof link.link_id !== 'string' ||
+				typeof link.collection_id !== 'string' ||
+				typeof link.person_id !== 'string' ||
+				typeof link.vault_id !== 'string' ||
+				(link.kind !== 'reveal' && link.kind !== 'handover')
+			) {
+				throw new ServiceRoleError('rpc.resolve_recipient_link', 200, 'unparseable');
+			}
+			return {
+				link_id: link.link_id,
+				kind: link.kind,
+				collection_id: link.collection_id,
+				person_id: link.person_id,
+				vault_id: link.vault_id,
+				person_claimed: link.person_claimed === true
+			};
+		},
+
 		async collection(collectionId) {
 			const rows = await readRows<CollectionRow>(
 				config,

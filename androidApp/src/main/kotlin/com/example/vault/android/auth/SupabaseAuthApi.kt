@@ -150,6 +150,7 @@ class SupabaseAuthApi(private val config: AuthConfig) {
                 VaultIdentity(
                     personId = PersonId(row.getString("owner_person_id")),
                     vaultId = VaultId(row.getString("id")),
+                    serverIssued = true,
                 )
             }
 
@@ -224,7 +225,7 @@ class SupabaseAuthApi(private val config: AuthConfig) {
             ).mapCatchingJson { VaultId(JSONArray(it).getJSONObject(0).getString("id")) }
 
             when (vault) {
-                is ApiResult.Ok -> return ApiResult.Ok(VaultIdentity(personId, vault.value))
+                is ApiResult.Ok -> return ApiResult.Ok(VaultIdentity(personId, vault.value, serverIssued = true))
                 is ApiResult.Err -> {
                     lastFailure = vault
                     // A network that is gone will still be gone for the next candidate, and the
@@ -236,6 +237,50 @@ class SupabaseAuthApi(private val config: AuthConfig) {
         }
         return lastFailure ?: ApiResult.Err(status = 0, cause = ApiCause.MALFORMED)
     }
+
+    // -----------------------------------------------------------------------------------------
+    // Claim — the recipient of a collection takes the vault made for them
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * Present the reveal link as proof of being the recipient, and bind this account to the
+     * person row `create_collection` made with no account behind it.
+     *
+     * `public.claim_vault(p_reveal_token text)` — `supabase/migrations/0010_vault_claim.sql` §6,
+     * whose header is where the trust model is written down. The parts that matter here:
+     *
+     * - **Once.** A person row binds to exactly one account. A second claim, with the same link
+     *   or another, is refused with SQLSTATE `AV003`. That is what stops a leaked link from taking
+     *   a vault after the real recipient has it.
+     * - **Nothing merges.** If this account already holds content, the claim is refused with
+     *   `AV004` rather than silently combining two histories. The web claim page says the same.
+     * - **One answer for every other failure.** No such link, revoked, expired, not signed in —
+     *   all `42501`, a 403, indistinguishable on purpose (`TECH.md` §6): this call is not an
+     *   oracle for guessing links.
+     *
+     * The secret goes to the server exactly once, in the request body, and is never logged or
+     * carried in a result. What comes back on success is `{ok, reason, person_id, vault_id}`,
+     * from which only the two ids are kept — the same [VaultIdentity] [fetchIdentity] would now
+     * resolve. `reason = already_yours` is a replayed claim by the account that already owns the
+     * row and is success too.
+     *
+     * A 404 is PostgREST's `PGRST202`: the function is not on this deployment. The claim is
+     * refused as unavailable and the link still works in a browser.
+     */
+    fun claimVault(accessToken: String, claim: RevealClaim): ApiResult<VaultIdentity> =
+        postJson(
+            path = "/rest/v1/rpc/claim_vault",
+            body = JSONObject().put("p_reveal_token", claim.token),
+            bearer = accessToken,
+        ).mapCatchingJson { body ->
+            val json = JSONObject(body)
+            if (!json.optBoolean("ok", false)) throw JSONException("claim not ok")
+            VaultIdentity(
+                personId = PersonId(json.getString("person_id")),
+                vaultId = VaultId(json.getString("vault_id")),
+                serverIssued = true,
+            )
+        }
 
     /**
      * The `person` rows this caller can see, theirs first in all but one shape.
@@ -311,17 +356,47 @@ class SupabaseAuthApi(private val config: AuthConfig) {
             if (status in 200..299) {
                 ApiResult.Ok(connection.inputStream.readAllText())
             } else {
-                // The error stream is drained and discarded without being read into a value that
-                // could reach a log or a screen. Draining still matters: an undrained stream
-                // leaks the pooled connection.
-                connection.errorStream?.drain()
-                ApiResult.Err(status, ApiCause.REJECTED)
+                // The error stream is read for exactly one thing — a five-character SQLSTATE in
+                // its `code` field, validated to that shape — and then discarded. Nothing else in
+                // it, and never the message, is read into a value that could reach a log or a
+                // screen. Reading to the end still matters: an undrained stream leaks the pooled
+                // connection.
+                val code = connection.errorStream?.let(::sqlStateOf)
+                ApiResult.Err(status, ApiCause.REJECTED, code)
             }
         } catch (_: IOException) {
             ApiResult.Err(status = 0, cause = ApiCause.OFFLINE)
         } finally {
             connection?.disconnect()
         }
+    }
+
+    /**
+     * The `code` field of a PostgREST error body, if it is a SQLSTATE, else null.
+     *
+     * Bounded read, closed shape. A SQLSTATE is five characters from `[A-Z0-9]` — `42501`,
+     * `AV003` — and cannot carry an address, a name or a word of a message, which is why it is
+     * the one thing this file lets out of an error body. `claim_vault` distinguishes its refusals
+     * by it (`0010_vault_claim.sql` §6); nothing else here reads it.
+     */
+    private fun sqlStateOf(stream: InputStream): String? {
+        val text = stream.use { source ->
+            val head = ByteArray(ERROR_BODY_READ_LIMIT)
+            var filled = 0
+            while (filled < head.size) {
+                val read = source.read(head, filled, head.size - filled)
+                if (read < 0) break
+                filled += read
+            }
+            // Past the limit is drained, not kept.
+            val scratch = ByteArray(4096)
+            @Suppress("ControlFlowWithEmptyBody")
+            while (source.read(scratch) >= 0) {
+            }
+            String(head, 0, filled, Charsets.UTF_8)
+        }
+        val code = runCatching { JSONObject(text).optString("code") }.getOrNull() ?: return null
+        return code.takeIf { SQLSTATE.matches(it) }
     }
 
     private fun parseSession(payload: String): AuthSession {
@@ -347,6 +422,11 @@ class SupabaseAuthApi(private val config: AuthConfig) {
 
         /** Matches `jwt_expiry` in `supabase/config.toml`; only used if the server omits it. */
         const val DEFAULT_EXPIRY_SECONDS = 3_600L
+
+        /** A PostgREST error body is a few hundred bytes; this is room for it and no more. */
+        const val ERROR_BODY_READ_LIMIT = 8 * 1024
+
+        private val SQLSTATE = Regex("[A-Z0-9]{5}")
     }
 }
 
@@ -369,8 +449,16 @@ enum class ApiCause {
 sealed interface ApiResult<out T> {
     data class Ok<T>(val value: T) : ApiResult<T>
 
-    /** [status] is 0 when the failure happened before a response existed. */
-    data class Err(val status: Int, val cause: ApiCause) : ApiResult<Nothing>
+    /**
+     * [status] is 0 when the failure happened before a response existed. [sqlState] is the
+     * five-character SQLSTATE PostgREST put in the error body's `code`, when there was one —
+     * a closed vocabulary, never a message.
+     */
+    data class Err(
+        val status: Int,
+        val cause: ApiCause,
+        val sqlState: String? = null,
+    ) : ApiResult<Nothing>
 }
 
 private inline fun <T, R> ApiResult<T>.map(transform: (T) -> R): ApiResult<R> = when (this) {
@@ -393,12 +481,3 @@ private inline fun <R> ApiResult<String>.mapCatchingJson(transform: (String) -> 
     }
 
 private fun InputStream.readAllText(): String = use { it.readBytes().toString(Charsets.UTF_8) }
-
-private fun InputStream.drain() {
-    use { stream ->
-        val scratch = ByteArray(4096)
-        @Suppress("ControlFlowWithEmptyBody")
-        while (stream.read(scratch) >= 0) {
-        }
-    }
-}

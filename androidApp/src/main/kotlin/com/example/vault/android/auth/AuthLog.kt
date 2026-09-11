@@ -44,6 +44,12 @@ internal object AuthLog {
         AUTH_EMAIL_CODE_REJECTED,
         AUTH_IDENTITY_RESOLVED,
         AUTH_VAULT_PROVISIONED,
+        AUTH_VAULT_CLAIMED,
+        AUTH_CLAIM_REFUSED,
+        /** The server named a different vault than this device held; the rows were moved. */
+        AUTH_IDENTITY_ADOPTED,
+        /** The move failed and was rolled back; the device keeps the vault it had. */
+        AUTH_IDENTITY_ADOPTION_FAILED,
         AUTH_SIGNED_OUT,
         AUTH_FAILED,
     }

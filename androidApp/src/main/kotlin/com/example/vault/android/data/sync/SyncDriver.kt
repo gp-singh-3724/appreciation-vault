@@ -32,6 +32,18 @@ sealed class SyncResult {
      */
     data object VaultNotTheSession : SyncResult()
 
+    /**
+     * There is a session, it names the vault this device has open, and **no server has issued
+     * that vault**. Nothing was sent and nothing was fetched.
+     *
+     * See [SyncDriver.vaultIsServerIssued]. The same door as [VaultNotTheSession], reached when
+     * the session and the graph agree — a refused claim, or a sign-in whose identity fetch failed,
+     * leaves the session holding the device-minted identity — so the ownership check cannot see
+     * it. Not a failure, not something to back off from: the outbox is untouched and still
+     * queued for the migration that follows a claim or a provision.
+     */
+    data object VaultNotIssued : SyncResult()
+
     /** Transient. Come back. */
     data class Transient(val cause: String) : SyncResult()
 
@@ -88,15 +100,43 @@ class SyncDriver(
      * to prevent for a person id, arriving instead by way of a vault id.
      *
      * So a run that would push into the wrong vault does not happen. Nothing is lost: the ops stay
-     * queued exactly as they are, which is what a reconciliation — migrating the local rows onto
-     * the server's vault id, the migration `AuthController.identityOrCreateLocal`'s own note asks
-     * for — will need them to be. Until that exists, sync on such a device is off, and off is
-     * strictly better than dropping.
+     * queued exactly as they are, which is what the reconciliation — `VaultMigration`, run by
+     * `AppBootstrap.adoptIdentity` when the auth layer adopts the server's identity — needs them
+     * to be. It rewrites them onto the server's vault id and rebinds this graph, and the next run
+     * pushes them. Between the two, sync on such a device is off, and off is strictly better than
+     * dropping.
      *
      * Null-vault sessions do **not** stop a run: `AuthState.SignedIn` may carry a null identity,
      * and "unknown" is not evidence of a mismatch.
      */
     private val ownsVault: suspend () -> Boolean = { true },
+    /**
+     * Whether the vault the session names is one the **server issued**.
+     *
+     * ### The door [ownsVault] cannot see
+     *
+     * [ownsVault] compares the session's vault with the graph's, and passes when they agree. They
+     * agree in exactly the case that is most dangerous: a sign-in that carried a claim the server
+     * refused (a mistyped link, a collection already claimed), or whose identity fetch failed,
+     * leaves the session holding the identity the device already had — the device-minted one
+     * the graph is open on. Session vault == graph vault == a vault the server has never heard
+     * of. The next run — `VaultWork.syncNow` fires on every process start — would drain the
+     * outbox, every create would be refused (`item_insert_owner` → 403, or the vault's foreign
+     * key → 409), `SupabasePush.classify` would call each one `INVALID`, and `OutboxStore.settle`
+     * would drop them permanently. When the retried claim later succeeds, `VaultMigration`
+     * re-parents the rows but their outbox ops are already gone: the notes written before
+     * sign-in would exist only on this phone, invisible to export's server path and to any second
+     * device.
+     *
+     * So a run over a vault no server issued does not happen either. The auth layer persists
+     * whether an identity came from the server (`VaultIdentity.serverIssued`); this reads it
+     * fresh on every run, because a claim or a provision changes the answer without restarting
+     * the process. Between the two, sync is off, and off is strictly better than dropping.
+     *
+     * A session whose identity is unknown does not stop a run, for the same reason as in
+     * [ownsVault].
+     */
+    private val vaultIsServerIssued: suspend () -> Boolean = { true },
     /**
      * Called once at the top of every run, before anything is sent.
      *
@@ -117,6 +157,14 @@ class SyncDriver(
                 logFields { put(LogKey.VAULT_ID, vaultId) },
             )
             return SyncResult.VaultNotTheSession
+        }
+        // Same moment, same reason, the other door. See [vaultIsServerIssued].
+        if (!vaultIsServerIssued()) {
+            log.warn(
+                LogEvent.SYNC_PUSH_REJECTED,
+                logFields { put(LogKey.VAULT_ID, vaultId) },
+            )
+            return SyncResult.VaultNotIssued
         }
 
         return try {

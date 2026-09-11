@@ -99,3 +99,18 @@ UPDATE surfacing_event SET pushed = 1 WHERE client_event_id IN ?;
 -- (PROMPTS.md §7), and for nothing that appears in the UI.
 prunePushedEvents:
 DELETE FROM surfacing_event WHERE pushed = 1 AND shown_at < ?;
+
+-- ── Adoption (see Item.sq) ──
+
+-- One rule per channel per vault (surfacing_rule_channel). The server's rule for the adopted
+-- vault wins over anything local for the same channel.
+dropRulesAlreadyIn:
+DELETE FROM surfacing_rule
+WHERE vault_id = :from
+  AND channel IN (SELECT channel FROM surfacing_rule WHERE vault_id = :to);
+
+reparentRules:
+UPDATE surfacing_rule SET vault_id = :to WHERE vault_id = :from;
+
+reparentSurfacingEvents:
+UPDATE surfacing_event SET vault_id = :to WHERE vault_id = :from;

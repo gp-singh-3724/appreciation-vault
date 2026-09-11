@@ -44,11 +44,36 @@ data class AuthSession(
  * network. The read path needs a [VaultId] to query, and asking the server for it would put a
  * round trip in front of the 3am screen. So this is cached the moment it is known and is treated
  * as valid until an authenticated call says otherwise.
+ *
+ * ### Two kinds of identity, and why the difference is persisted
+ *
+ * [AuthController.identityOrCreateLocal] mints a vault id on the device so that a phone with no
+ * account still opens a real vault (`TECH.md` C1). No server has ever heard of that id. A session
+ * can come to name it all the same — a sign-in whose claim was refused, or whose identity fetch
+ * failed, keeps the identity the device already had — and at that moment the session's vault and
+ * the open graph's vault are the *same* local id, so `SyncDriver.ownsVault` passes and the next
+ * run would drain the outbox into a vault the server rejects, dropping every op for good.
+ *
+ * [serverIssued] is what lets the sync layer see that. It is true only for an identity the server
+ * answered with — resolved, provisioned or claimed — and false for a device-minted one, and it is
+ * written to disk beside the ids so a process WorkManager starts cannot mistake one for the other.
+ * `SyncDriver` refuses to run while the session's identity is not server-issued, and
+ * `VaultMigration` is the only thing that moves rows off such an identity.
  */
 data class VaultIdentity(
     val personId: PersonId,
     val vaultId: VaultId,
-)
+    /**
+     * Whether the server issued this vault. **False by default**, deliberately: an identity
+     * built without saying so is treated as unconfirmed, which costs a sync run and never a row.
+     * See the class KDoc.
+     */
+    val serverIssued: Boolean = false,
+) {
+    /** The same person and vault, regardless of who issued them. */
+    fun sameVaultAs(other: VaultIdentity): Boolean =
+        personId == other.personId && vaultId == other.vaultId
+}
 
 /**
  * What the app knows about who is holding the phone.
@@ -85,6 +110,20 @@ sealed interface AuthState {
         override val identity: VaultIdentity?,
     ) : AuthState
 }
+
+/**
+ * Signed in, but the vault this device holds is one no server has issued.
+ *
+ * The state a refused claim, or a sign-in whose identity fetch failed, leaves behind: the account
+ * owns nothing on the server, sync refuses to run (`SyncDriver`), and what is written stays on
+ * this phone until either a claim binds the account to a collection's vault or one is
+ * provisioned for it ([AuthController.provisionVault]). `MainActivity` keeps the claim step
+ * reachable while this is true, so the account is never left vault-less with no way out.
+ *
+ * A signed-in state whose identity is still null is *not* this — "unknown" is not evidence.
+ */
+val AuthState.awaitsServerVault: Boolean
+    get() = this is AuthState.SignedIn && identity?.serverIssued == false
 
 /**
  * Why there is no session.
@@ -149,4 +188,56 @@ sealed interface AuthOutcome {
     data class CodeSent(val email: String) : AuthOutcome
 
     data class Failed(val failure: AuthFailure) : AuthOutcome
+
+    /**
+     * The sign-in itself succeeded — [state] is signed in — but the claim that was to follow it
+     * did not. The session stands; the vault this device holds is unchanged; the claim can be
+     * tried again with [AuthController.claim].
+     */
+    data class ClaimFailed(val state: AuthState, val failure: ClaimFailure) : AuthOutcome
+}
+
+/**
+ * The reveal link, as proof that the person holding the phone is the recipient.
+ *
+ * `create_collection` mints a `person` row and a vault for the recipient with no account behind
+ * them (`FEATURES.md` §3). The organizer sends the recipient one thing: the reveal link. Holding
+ * it is the only evidence anyone has that "this signed-in account is that person", so the claim
+ * is exactly that — sign in, present the link, and the server binds the account to the row.
+ * What that model does and does not protect against is written down in the migration header
+ * that defines `claim_vault`; the short version is that a person row can be claimed **once**, and
+ * before that first claim the link *is* the authority, so a leaked link is a leaked vault until
+ * the organizer revokes it.
+ *
+ * [token] is the path segment of `/r/<token>`, never the URL and never a code the person typed
+ * from paper. See [RevealLink] for how it is read out of whatever was pasted.
+ */
+data class RevealClaim(val token: String) {
+    /** Never log or render this: the token is the claim authority. */
+    override fun toString(): String = "RevealClaim(…)"
+}
+
+/** Why a claim did not bind, in terms a screen can turn into one honest sentence. */
+enum class ClaimFailure {
+    /** Not a link this product issued, or one that no longer matches a collection. */
+    NOT_FOUND,
+
+    /**
+     * The person row is already bound to a different account. The server refuses a second claim
+     * outright — that is what stops a leaked link from taking a vault after its owner has it.
+     */
+    ALREADY_CLAIMED,
+
+    /**
+     * The signed-in account already holds a vault with content. The server will not merge two
+     * histories silently (`recovery/schema.sql` header), so this is a refusal, not a technical
+     * limit.
+     */
+    ACCOUNT_NOT_EMPTY,
+
+    /** No session to claim into. Sign in first. */
+    NOT_SIGNED_IN,
+
+    /** The network, or a server that does not have the claim function yet. Try again later. */
+    UNAVAILABLE,
 }

@@ -1,17 +1,25 @@
 /**
- * Token → payload, end to end, with every collaborator injected.
+ * Secret → payload, end to end, with every collaborator injected.
  *
- *   open the token          reveal/token.ts    (HMAC, then shape)
+ *   resolve the secret     reveal/store.ts    (`resolve_recipient_link`, 0010 §5,
+ *                                              as service_role — ids only)
  *   read the rows           reveal/store.ts    (service_role, projections)
  *   open the bodies         reveal/open.ts     (envelope, one format)
  *   assemble the view       reveal/source.ts   (the product rules)
  *
+ * The web vault (`/v/<token>`) still opens a signed capability
+ * (reveal/token.ts): it is minted by the reveal itself, per open, and there is
+ * no row for it. The reveal link has a row — `public.recipient_link` — because
+ * it is also the claim authority, and a claim must be revocable one link at a
+ * time rather than by a key rotation that dead-links every recipient.
+ *
  * Three outcomes, and the route must keep them distinct:
  *
- *   `null`               not a link — forged, expired-by-rotation, wrong kind,
- *                        a collection that has not revealed, a mismatched pair.
- *                        Rendered as 404 "this link is not valid", identically
- *                        for every cause (TECH.md §6: not an oracle).
+ *   `null`               not a link — no such secret, revoked, expired, a
+ *                        handover code, a collection that has not revealed, a
+ *                        mismatched pair. Rendered as 404 "this link is not
+ *                        valid", identically for every cause (TECH.md §6: not
+ *                        an oracle).
  *   `RevealUnavailable`  a real link the server could not render COMPLETELY.
  *                        Rendered as 503 "not right now", so the recipient
  *                        knows to come back rather than to give up.
@@ -20,6 +28,7 @@
 
 import type { KeyWrapper } from '../crypto/keywrapper';
 import { openBodies } from './open';
+import { isWellFormedRevealSecret } from './secret';
 import {
 	assembleReveal,
 	assembleVault,
@@ -27,8 +36,13 @@ import {
 	type PhotoSigner,
 	type VaultRecords
 } from './source';
-import { ServiceRoleError, type RecipientStore } from './store';
-import { mintRecipientToken, openRecipientToken, type RecipientTokenKind } from './token';
+import { ServiceRoleError, type RecipientLinkRow, type RecipientStore } from './store';
+import {
+	mintRecipientToken,
+	openRecipientToken,
+	type RecipientClaims,
+	type RecipientTokenKind
+} from './token';
 import type { RevealPayload, VaultPayload } from '$lib/components/reveal/types';
 
 export interface ResolveDeps {
@@ -69,16 +83,41 @@ async function loadRecords(
 	return { people, items, itemMedia, media, bodies };
 }
 
+/**
+ * The secret → the row, or null for "not a link". Every refusal the database
+ * gives — missing, revoked, expired, wrong kind — arrives as one 42501, and
+ * leaves here as one null. Anything else is an outage, not an answer.
+ */
+async function resolveLink(secret: string, deps: ResolveDeps): Promise<RecipientLinkRow | null> {
+	if (!isWellFormedRevealSecret(secret)) return null;
+	try {
+		return await deps.store.resolveRecipientLink(secret);
+	} catch (error) {
+		if (error instanceof ServiceRoleError && error.isForbidden) return null;
+		throw new RevealUnavailable('store_failed');
+	}
+}
+
 export async function resolveReveal(
-	token: string,
+	secret: string,
 	deps: ResolveDeps
 ): Promise<RevealPayload | null> {
-	const claims = await openRecipientToken(deps.sessionKey, token, 'reveal');
-	if (claims === null || claims.collectionId === null) return null;
+	const link = await resolveLink(secret, deps);
+	// A handover code is claim authority only; it never opens the reveal page.
+	// The database already answers 42501 for it; this is the same rule, said here.
+	if (link === null || link.kind !== 'reveal') return null;
+
+	const claims: RecipientClaims = {
+		kind: 'reveal',
+		collectionId: link.collection_id,
+		vaultId: link.vault_id,
+		personId: link.person_id,
+		issuedAt: 0
+	};
 
 	let collection;
 	try {
-		collection = await deps.store.collection(claims.collectionId);
+		collection = await deps.store.collection(link.collection_id);
 	} catch {
 		throw new RevealUnavailable('store_failed');
 	}
@@ -108,7 +147,8 @@ export async function resolveReveal(
 		collection,
 		records,
 		sign: deps.sign,
-		vaultPath: `/v/${vaultToken}`
+		vaultPath: `/v/${vaultToken}`,
+		claimable: !link.person_claimed
 	});
 }
 

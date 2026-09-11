@@ -105,3 +105,12 @@ DELETE FROM media_object WHERE vault_id = ? AND r2_key NOT LIKE 'local:%';
 clearItemMedia:
 DELETE FROM item_media
 WHERE media_id NOT IN (SELECT id FROM media_object WHERE r2_key LIKE 'local:%');
+
+-- ── Adoption (see Item.sq) ──
+
+-- A photo kept on this device that no upload has carried: the only copy there is.
+hasLocalMedia:
+SELECT COUNT(*) > 0 FROM media_object WHERE vault_id = ? AND r2_key LIKE 'local:%';
+
+reparentMedia:
+UPDATE media_object SET vault_id = :to WHERE vault_id = :from;
