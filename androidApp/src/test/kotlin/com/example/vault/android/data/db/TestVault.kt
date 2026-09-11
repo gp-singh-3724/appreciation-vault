@@ -2,6 +2,9 @@ package com.example.vault.android.data.db
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.example.vault.shared.db.VaultDatabase
+import com.example.vault.shared.model.CalendarDate
+import com.example.vault.shared.model.CollectionId
+import com.example.vault.shared.model.CollectionState
 import com.example.vault.shared.model.Consent
 import com.example.vault.shared.model.Item
 import com.example.vault.shared.model.ItemBody
@@ -22,8 +25,10 @@ import com.example.vault.shared.model.RelationshipKind
 import com.example.vault.shared.model.RelationshipState
 import com.example.vault.shared.model.SurfacingPrefs
 import com.example.vault.shared.model.TimeZoneId
+import com.example.vault.shared.model.TimeOfDay
 import com.example.vault.shared.model.Timestamp
 import com.example.vault.shared.model.Vault
+import com.example.vault.shared.model.VaultCollection
 import com.example.vault.shared.model.VaultId
 import com.example.vault.shared.model.Visibility
 
@@ -68,6 +73,21 @@ object TestVault {
         kind = RelationshipKind.CONTRIBUTOR,
         state = state,
         updatedAt = Timestamp(stamp),
+    )
+
+    /** A revealed birthday collection for the owner's vault. Nothing about money: the product is free. */
+    fun collection(id: String, updatedAt: Long = 1_000L): VaultCollection = VaultCollection(
+        id = CollectionId(id),
+        organizerPersonId = ALICE,
+        recipientPersonId = OWNER,
+        recipientVaultId = VAULT,
+        occasion = "birthday",
+        revealLocalDate = CalendarDate(2024, 3, 14),
+        revealLocalTime = TimeOfDay(9, 0),
+        revealTimezone = TimeZoneId("Asia/Kolkata"),
+        revealAt = Timestamp(1_710_387_000_000L),
+        state = CollectionState.REVEALED,
+        updatedAt = Timestamp(updatedAt),
     )
 
     fun item(

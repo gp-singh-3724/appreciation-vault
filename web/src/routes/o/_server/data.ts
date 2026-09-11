@@ -2,7 +2,7 @@
  * The organizer's data layer. Domain shapes in, domain shapes out; every call
  * runs as the signed-in organizer, so RLS decides what is legal.
  *
- * Read FEATURES.md §3 alongside this file. Three things it encodes that are
+ * Read FEATURES.md §3 alongside this file. Two things it encodes that are
  * easy to lose:
  *
  * 1. REVEAL INTENT IS A TRIPLE, NOT AN INSTANT. `(reveal_local_date,
@@ -18,12 +18,7 @@
  *    because "write anything to this person" is exactly how cruelty arrives.
  *    `moderation_state` is the organizer's column and nothing else is; the
  *    owner holds `visibility` and the clock holds `revealed_at`.
- *
- * 3. PAYMENT GATES SCHEDULING, NOT FIRING (STRATEGY.md §3, corrected).
- *    `schedule_reveal()` refuses when unpaid; `app.execute_reveal()` never
- *    looks at `paid` at all. A card that expires between scheduling and the
- *    birthday must not produce a recipient who receives nothing.
- */
+ * */
 import { insert, rpc, select, update, RestError, type RestContext } from './rest';
 
 export type { RestContext };
@@ -48,8 +43,6 @@ export interface Collection {
 	readonly occasion: string;
 	readonly state: CollectionState;
 	readonly surprise: boolean;
-	readonly paid: boolean;
-	readonly paymentProvider: string | null;
 	readonly recipientName: string;
 	readonly recipientTimezone: string;
 	/** The intent, exactly as the organizer set it. */
@@ -211,8 +204,6 @@ interface CollectionRow {
 	occasion: string;
 	state: CollectionState;
 	surprise: boolean;
-	paid: boolean;
-	payment_provider: string | null;
 	reveal_local_date: string;
 	reveal_local_time: string;
 	reveal_timezone: string;
@@ -231,7 +222,7 @@ interface CollectionRow {
  * rather than silently returning the wrong person.
  */
 const COLLECTION_COLUMNS =
-	'id,occasion,state,surprise,paid,payment_provider,' +
+	'id,occasion,state,surprise,' +
 	'reveal_local_date,reveal_local_time,reveal_timezone,reveal_at,deadline_at,created_at,' +
 	'recipient_person_id,recipient_vault_id,' +
 	'recipient:person!collection_recipient_person_id_fkey(display_name,timezone)';
@@ -242,8 +233,6 @@ function toCollection(row: CollectionRow): Collection {
 		occasion: row.occasion,
 		state: row.state,
 		surprise: row.surprise,
-		paid: row.paid,
-		paymentProvider: row.payment_provider,
 		recipientName: row.recipient?.display_name ?? '',
 		recipientTimezone: row.recipient?.timezone ?? row.reveal_timezone,
 		revealLocalDate: row.reveal_local_date,
@@ -602,13 +591,9 @@ export interface ScheduleResult {
 }
 
 /**
- * STRATEGY.md §3, corrected: payment is a precondition of SCHEDULING. Once
- * scheduled, `app.execute_reveal()` fires unconditionally and never reads
- * `paid` — a refund is recoverable, a missed birthday is not.
- *
- * `schedule_reveal` raises 42501 when the collection is unpaid. That is not an
- * error to show as an error; it is the checkout step, and the caller treats it
- * as one.
+ * Books the reveal. Once scheduled, `app.execute_reveal()` fires it
+ * unconditionally on the day (TECH.md §7.1); the only refusals are a moment
+ * already gone by or a collection that was cancelled.
  */
 export async function scheduleReveal(
 	context: RestContext,

@@ -118,7 +118,7 @@ backups**. Keep a cron ping alive or go Pro before the test starts, not during i
 
 ### 1.4 The rest of what a release build still points at
 
-Not gates on the *upload*, but the app is not usable without them, and all four are deliberately
+Not gates on the *upload*, but the app is not usable without them, and all of them are deliberately
 out of scope for the work that produced this document:
 
 | | Today | Needs |
@@ -126,7 +126,6 @@ out of scope for the work that produced this document:
 | `API_BASE_URL` (release) | `https://api.invalid` — RFC 2606, can never resolve | the §7.2 domain |
 | Media storage | — | R2 credentials |
 | Envelope encryption | — | a real KMS (`TECH.md` §6) |
-| Payments | — | Razorpay merchant account (`TECH.md` §3) |
 | `supabase_anon_key` (string resource) | **absent** | the project's anon (publishable) key, in `androidApp/src/main/res/values/` — see below |
 | `google_server_client_id` (string resource) | **absent** | the Supabase-configured **web** OAuth client id, same file — see below |
 
@@ -180,8 +179,8 @@ list both string names.
 
 ### 1.5 The web deploy's bindings
 
-`web/wrangler.jsonc` declares every binding the code reads — three KV namespaces
-(`AV_RATE_LIMIT`, `AV_IDEMPOTENCY`, `AV_PAYMENTS`) and the private R2 bucket (`MEDIA_BUCKET`) — with
+`web/wrangler.jsonc` declares every binding the code reads — two KV namespaces
+(`AV_RATE_LIMIT`, `AV_IDEMPOTENCY`) and the private R2 bucket (`MEDIA_BUCKET`) — with
 placeholder ids, and `web/src/lib/server/bindings.test.mts` (`make web-test`) fails if the code
 ever reads a binding that file does not declare. `wrangler deploy` refuses until the ids are real:
 
@@ -189,7 +188,6 @@ ever reads a binding that file does not declare. `wrangler deploy` refuses until
 cd web
 npx wrangler kv namespace create AV_RATE_LIMIT      # paste each id into wrangler.jsonc
 npx wrangler kv namespace create AV_IDEMPOTENCY
-npx wrangler kv namespace create AV_PAYMENTS        # webhook event dedupe — payments/store.ts
 npx wrangler r2 bucket create appreciation-vault-media   # bucket_name in wrangler.jsonc; NEVER public
 ```
 
@@ -433,9 +431,8 @@ Do §1 first. Everything below assumes the package name is real, the policy URL 
 account's testing requirement is known.
 
 1. **Play Console → Create app.** Name, default language, app/game, free/paid. **Free is
-   irreversible** — an app published as free can never be made paid. `STRATEGY.md` §3 gates
-   *scheduling a reveal* behind payment, not the app itself, so free is correct here; know that
-   it is one-way.
+   irreversible** — an app published as free can never be made paid. The product is free
+   (`STRATEGY.md` §3, decided 2026-09-11), so free is correct here; know that it is one-way.
 2. **Set up → App access.** The vault needs an account. Provide working credentials for a review
    account, or review bounces.
 3. **Policy → App content**, in this order, because later ones depend on earlier ones:
@@ -479,7 +476,7 @@ account's testing requirement is known.
 [ ] supabase_anon_key + google_server_client_id string
     resources present, kept through resource shrinking,
     verified with aapt2 on the release APK                 §1.4   OWNER
-[ ] wrangler.jsonc: all three KV ids + the R2 bucket real;
+[ ] wrangler.jsonc: both KV ids + the R2 bucket real;
     secrets set                                            §1.5   OWNER
 [ ] recovery/schema.sql lifted into a migration, or the
     vault-claim path accepted as unshipped for the test    §0

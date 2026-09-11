@@ -95,9 +95,8 @@
 	</Card>
 
 	<!--
-		The payment state machine. STRATEGY.md §3 as corrected: paying is a
-		precondition of BOOKING, and once booked the reveal fires whatever
-		happens to the card afterwards.
+		Booking. The product is free: once something is approved, the organizer
+		books the day, and from then on the reveal is the clock's (TECH.md §7.1).
 	-->
 	<Card>
 		<h2>Booking it</h2>
@@ -107,7 +106,7 @@
 		{:else if stage === 'scheduled'}
 			<Note>
 				Booked. From here it is out of everyone's hands, including yours — it fires on the day
-				even if your card expires, even if you never open this again.
+				even if you never open this again.
 			</Note>
 			{#if data.pendingCount > 0}
 				<Note tone="quiet">
@@ -122,29 +121,16 @@
 				booking it for.
 			</Note>
 			<Button variant="quiet" href="/o/c/{collection.id}/review" wide>Read what came in</Button>
-		{:else if stage === 'due'}
+		{:else if stage === 'ready'}
 			<Note>
-				Paying is what books the day. After that the reveal is on a clock rather than on you.
+				Booking puts the reveal on a clock rather than on you. Nothing else is needed.
 			</Note>
-			<form method="POST" action="?/pay">
-				<Button variant="primary" type="submit" wide>Pay and book the day</Button>
-			</form>
-			{#if form?.paymentNotWired}
-				<Note tone="marked">
-					Payment is not connected in this build, so nothing was charged and nothing was booked.
-					Everything else here works — the messages are safe and the day is saved.
-				</Note>
-			{/if}
-		{:else if stage === 'settled'}
-			<Note>Paid. One more step and the day is booked.</Note>
 			<form method="POST" action="?/schedule">
 				<Button variant="primary" type="submit" wide>Book the reveal</Button>
 			</form>
 		{/if}
 
-		{#if form?.problem === 'unpaid'}
-			<Note tone="marked">The day cannot be booked until it is paid for.</Note>
-		{:else if form?.problem === 'moment_passed'}
+		{#if form?.problem === 'moment_passed'}
 			<Note tone="marked">
 				That day and time have already gone by. Choose a later one above and try again.
 			</Note>
@@ -154,8 +140,8 @@
 	</Card>
 
 	<Note tone="quiet">
-		You pay once, for this collection.
-		{collection.recipientName}'s vault stays free for as long as they want it, whether or not
+		This costs nothing, now or later.
+		{collection.recipientName}'s vault stays theirs for as long as they want it, whether or not
 		anyone ever collects for them again.
 	</Note>
 </Screen>

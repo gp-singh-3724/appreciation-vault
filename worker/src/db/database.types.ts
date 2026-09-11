@@ -29,6 +29,51 @@ export type Database = {
         }
         Relationships: []
       }
+      key_access_audit: {
+        Row: {
+          actor_person_id: string | null
+          at: string
+          collection_id: string | null
+          db_role: string
+          id: number
+          item_count: number
+          item_id: string | null
+          key_versions: number[]
+          purpose: string
+          reference: string | null
+          reviewer: string | null
+          vault_id: string | null
+        }
+        Insert: {
+          actor_person_id?: string | null
+          at?: string
+          collection_id?: string | null
+          db_role?: string
+          id?: never
+          item_count?: number
+          item_id?: string | null
+          key_versions?: number[]
+          purpose: string
+          reference?: string | null
+          reviewer?: string | null
+          vault_id?: string | null
+        }
+        Update: {
+          actor_person_id?: string | null
+          at?: string
+          collection_id?: string | null
+          db_role?: string
+          id?: never
+          item_count?: number
+          item_id?: string | null
+          key_versions?: number[]
+          purpose?: string
+          reference?: string | null
+          reviewer?: string | null
+          vault_id?: string | null
+        }
+        Relationships: []
+      }
       scheduled_jobs: {
         Row: {
           attempts: number
@@ -83,6 +128,51 @@ export type Database = {
           run_at?: string
           state?: Database["app"]["Enums"]["job_state"]
           updated_at?: string
+        }
+        Relationships: []
+      }
+      vault_key: {
+        Row: {
+          created_at: string
+          kms_key_id: string
+          retired_at: string | null
+          retiring_at: string | null
+          rewrap_count: number
+          rewrapped_at: string | null
+          state: string
+          vault_id: string
+          version: number
+          wrap_alg: string
+          wrap_context: Json
+          wrapped_dek: string
+        }
+        Insert: {
+          created_at?: string
+          kms_key_id: string
+          retired_at?: string | null
+          retiring_at?: string | null
+          rewrap_count?: number
+          rewrapped_at?: string | null
+          state?: string
+          vault_id: string
+          version: number
+          wrap_alg: string
+          wrap_context?: Json
+          wrapped_dek: string
+        }
+        Update: {
+          created_at?: string
+          kms_key_id?: string
+          retired_at?: string | null
+          retiring_at?: string | null
+          rewrap_count?: number
+          rewrapped_at?: string | null
+          state?: string
+          vault_id?: string
+          version?: number
+          wrap_alg?: string
+          wrap_context?: Json
+          wrapped_dek?: string
         }
         Relationships: []
       }
@@ -215,18 +305,12 @@ export type Database = {
     Tables: {
       collection: {
         Row: {
-          amount_minor: number | null
           created_at: string
-          currency: string | null
           deadline_at: string | null
           id: string
           moderation_outstanding_at: string | null
           occasion: string
           organizer_person_id: string
-          paid: boolean
-          paid_at: string | null
-          payment_provider: string | null
-          payment_ref: string | null
           recipient_person_id: string
           recipient_vault_id: string
           reveal_at: string
@@ -238,18 +322,12 @@ export type Database = {
           updated_at: string
         }
         Insert: {
-          amount_minor?: number | null
           created_at?: string
-          currency?: string | null
           deadline_at?: string | null
           id?: string
           moderation_outstanding_at?: string | null
           occasion?: string
           organizer_person_id: string
-          paid?: boolean
-          paid_at?: string | null
-          payment_provider?: string | null
-          payment_ref?: string | null
           recipient_person_id: string
           recipient_vault_id: string
           reveal_at: string
@@ -261,18 +339,12 @@ export type Database = {
           updated_at: string
         }
         Update: {
-          amount_minor?: number | null
           created_at?: string
-          currency?: string | null
           deadline_at?: string | null
           id?: string
           moderation_outstanding_at?: string | null
           occasion?: string
           organizer_person_id?: string
-          paid?: boolean
-          paid_at?: string | null
-          payment_provider?: string | null
-          payment_ref?: string | null
           recipient_person_id?: string
           recipient_vault_id?: string
           reveal_at?: string
@@ -952,15 +1024,26 @@ export type Database = {
       }
       delete_own_item: { Args: { p_item_id: string }; Returns: undefined }
       export_vault: { Args: { p_vault_id: string }; Returns: Json }
-      mark_collection_paid: {
+      key_access_audit_for_vault: {
+        Args: { p_limit?: number; p_vault_id: string }
+        Returns: {
+          actor_person_id: string
+          at: string
+          collection_id: string
+          item_count: number
+          item_id: string
+          purpose: string
+          reference: string
+          reviewer: string
+        }[]
+      }
+      media_commit: {
         Args: {
-          p_amount_minor: number
-          p_collection_id: string
-          p_currency: string
-          p_payment_ref: string
-          p_provider: string
+          p_byte_size: number
+          p_content_hash: string
+          p_media_id: string
         }
-        Returns: undefined
+        Returns: Json
       }
       moderate_item: {
         Args: {
@@ -969,9 +1052,62 @@ export type Database = {
         }
         Returns: Json
       }
+      open_for_abuse_review: {
+        Args: { p_item_id: string; p_report_ref: string; p_reviewer: string }
+        Returns: {
+          body: Json
+          body_key_version: number
+          body_sealed: string
+          item_id: string
+          kms_key_id: string
+          vault_id: string
+          wrap_alg: string
+          wrap_context: Json
+          wrapped_dek: string
+        }[]
+      }
+      open_for_export: {
+        Args: {
+          p_actor_person_id: string
+          p_limit?: number
+          p_request_ref?: string
+          p_vault_id: string
+        }
+        Returns: {
+          body: Json
+          body_key_version: number
+          body_sealed: string
+          created_at: string
+          item_id: string
+          kms_key_id: string
+          wrap_alg: string
+          wrap_context: Json
+          wrapped_dek: string
+        }[]
+      }
+      open_for_moderation: {
+        Args: {
+          p_actor_person_id: string
+          p_collection_id: string
+          p_limit?: number
+        }
+        Returns: {
+          body: Json
+          body_key_version: number
+          body_sealed: string
+          created_at: string
+          item_id: string
+          kms_key_id: string
+          moderation_state: Database["public"]["Enums"]["moderation_state"]
+          vault_id: string
+          wrap_alg: string
+          wrap_context: Json
+          wrapped_dek: string
+        }[]
+      }
       push_item_fields: {
-        Args: { p_fields: Json; p_item_id: string }
-        Returns: undefined
+        Args: { p_fields: Json; p_item_id: string; p_observed_at: string }
+        Returns: Json
       }
       revoke_by_receipt: { Args: { p_receipt_secret: string }; Returns: Json }
       revoke_collection_link: {
@@ -979,6 +1115,11 @@ export type Database = {
         Returns: undefined
       }
       schedule_reveal: { Args: { p_collection_id: string }; Returns: Json }
+      scheduler_health: { Args: never; Returns: Json }
+      scheduler_tick: {
+        Args: { p_limit?: number; p_worker: string }
+        Returns: Json
+      }
       set_collection_state: {
         Args: {
           p_collection_id: string
@@ -989,7 +1130,6 @@ export type Database = {
       submit_contribution: {
         Args: {
           p_author_display_name: string
-          p_author_person_id?: string
           p_author_timezone?: string
           p_body_lang?: string
           p_event_date?: string
@@ -1014,6 +1154,70 @@ export type Database = {
         Returns: Json[]
       }
       sync_state: { Args: { p_vault_id: string }; Returns: Json }
+      vault_key_apply_reseal: {
+        Args: {
+          p_item_id: string
+          p_key_version: number
+          p_sealed: string
+          p_vault_id: string
+        }
+        Returns: boolean
+      }
+      vault_key_begin_dek_rotation: {
+        Args: {
+          p_kms_key_id: string
+          p_vault_id: string
+          p_wrap_alg: string
+          p_wrap_context: Json
+          p_wrapped_dek: string
+        }
+        Returns: number
+      }
+      vault_key_finish_dek_rotation: {
+        Args: { p_vault_id: string }
+        Returns: Json
+      }
+      vault_key_material: {
+        Args: { p_vault_id: string; p_version?: number }
+        Returns: {
+          kms_key_id: string
+          state: string
+          version: number
+          wrap_alg: string
+          wrap_context: Json
+          wrapped_dek: string
+        }[]
+      }
+      vault_key_provision: {
+        Args: {
+          p_kms_key_id: string
+          p_vault_id: string
+          p_wrap_alg: string
+          p_wrap_context: Json
+          p_wrapped_dek: string
+        }
+        Returns: number
+      }
+      vault_key_reseal_batch: {
+        Args: { p_limit?: number; p_vault_id: string }
+        Returns: {
+          body: Json
+          body_key_version: number
+          body_sealed: string
+          item_id: string
+        }[]
+      }
+      vault_key_rewrap: {
+        Args: {
+          p_kms_key_id: string
+          p_vault_id: string
+          p_version: number
+          p_wrap_alg: string
+          p_wrap_context: Json
+          p_wrapped_dek: string
+        }
+        Returns: number
+      }
     }
     Enums: {
       collection_state:

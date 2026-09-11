@@ -4,9 +4,8 @@
  * after a contribution is written (one RPC).
  *
  * ══════════════════════════════════════════════════════════════════════════
- *  READ `env.ts` AND `payments/service_rpc.ts` FIRST. Both say, correctly,
- *  that the service-role key bypasses RLS and that the contributor flow must
- *  never hold it. This module does not change that: `serverConfig()` still
+ *  READ `env.ts` FIRST. It says, correctly, that the service-role key
+ *  bypasses RLS and that the contributor flow must never hold it. This module does not change that: `serverConfig()` still
  *  does not expose the key, and nothing under /c or /api/contribute reads
  *  tables through it. What it adds is the surface `$lib/server/crypto/README.md`
  *  already named as the consumer that would need one — "the read-only web

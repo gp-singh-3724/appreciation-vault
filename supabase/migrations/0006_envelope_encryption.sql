@@ -777,7 +777,7 @@ $$;
 --
 -- Postgres grants EXECUTE to PUBLIC on every new function. 0005 exists because
 -- that default made the payment gate bypassable, so every function above is
--- revoked before it is granted. supabase/tests/03_payment_gate.sql TEST 12
+-- revoked before it is granted. supabase/tests/03_free_scheduling.sql TEST 12
 -- enforces the class: no SECURITY DEFINER function in `public` outside the
 -- contributor allowlist may be anon-executable. Nothing here is.
 --

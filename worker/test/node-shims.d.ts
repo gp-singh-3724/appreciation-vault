@@ -23,3 +23,25 @@ declare module 'node:child_process' {
     options: ExecFileSyncOptions,
   ): string;
 }
+
+/**
+ * `test/index.test.ts` locates the entry module on disk to read its source.
+ * `node:fs` is declared in `src/crypto/node-fs.d.ts`; these are the other two
+ * members it needs, and nothing more.
+ */
+declare module 'node:path' {
+  export function resolve(...segments: string[]): string;
+  export function dirname(path: string): string;
+}
+
+declare module 'node:url' {
+  export function fileURLToPath(url: string): string;
+}
+
+/**
+ * `import.meta.url` is available in every ESM runtime this repo uses; the
+ * `es2022` lib simply does not declare it without `@types/node` or the DOM lib.
+ */
+interface ImportMeta {
+  readonly url: string;
+}

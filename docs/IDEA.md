@@ -148,6 +148,8 @@ This single flip fixes multiple problems at once:
   A genuine viral loop, not a bolted-on referral scheme.
 - **There is a payment moment.** "Collect messages for someone" is a gift purchase with an
   obvious price point. Pure self-care subscriptions convert badly; gifts convert fine.
+  *Note, 2026-09-11: the owner decided the product is free and payments were removed entirely.
+  Kept as the origin reasoning; the loop above never depended on it.*
 - **The vault fills before it is needed.** Which is the entire point — you cannot collect
   appreciation at the moment you need it.
 
@@ -219,13 +221,14 @@ personal Google Play developer account. See project memory: `company-name-varcat
 - [x] Platform(s) and stack — web contributor flow + Android vault app
 - [x] Which occasion is the wedge for v1 — **birthday**
 - [x] Solo-collect vs. group-collect — **group, organizer-led**
-- [x] Free / paid boundary — contributing and the vault are free; organizer pays once
+- [x] Free / paid boundary — everything is free. (The 2026-09-08 answer was "organizer pays
+      once"; payments were removed by the owner's decision on 2026-09-11)
 - [x] Local-first vs. E2EE-cloud — encrypted cloud with recovery, not E2EE in v1
 - [x] Message media types for v1 — text + one photo; voice at Stage 2
 - [x] Whether the recipient knows — **surprise by default**
 - [x] How "the moment of need" is triggered — user-configured only, no detection
 
-Still genuinely open: market (India-first vs. global), price point, reveal mechanics.
+Still genuinely open: market (India-first vs. global), reveal mechanics.
 
 ---
 

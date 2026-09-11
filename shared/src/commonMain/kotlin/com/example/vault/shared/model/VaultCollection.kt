@@ -34,15 +34,6 @@ data class VaultCollection(
 
     @SerialName("state") val state: CollectionState = CollectionState.DRAFT,
 
-    /**
-     * Payment gates *scheduling*, not firing (`STRATEGY.md` §3). Once a collection is scheduled
-     * the reveal fires unconditionally — a refund is recoverable, a missed birthday is not.
-     */
-    @SerialName("paid") val paid: Boolean = false,
-    @SerialName("currency") val currency: String? = null,
-    @SerialName("payment_provider") val paymentProvider: String? = null,
-    @SerialName("payment_ref") val paymentRef: String? = null,
-
     @SerialName("updated_at") val updatedAt: Timestamp = Timestamp.EPOCH,
 )
 

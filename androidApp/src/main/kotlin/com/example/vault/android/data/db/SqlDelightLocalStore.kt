@@ -225,10 +225,6 @@ class SqlDelightLocalStore(
                 reveal_timezone = collection.revealTimezone.value,
                 reveal_at = collection.revealAt.millis(),
                 state = collection.state.wireName,
-                paid = collection.paid,
-                currency = collection.currency,
-                payment_provider = collection.paymentProvider,
-                payment_ref = collection.paymentRef,
                 updated_at = collection.updatedAt.epochMillis,
             )
         }

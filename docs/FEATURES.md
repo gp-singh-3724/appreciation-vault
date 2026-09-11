@@ -23,7 +23,7 @@
 **Changes:** the vault accepts the owner's own material — photos, notes to self, saved
 screenshots of kind messages, milestones. This is a genuine hope box, not only an inbox.
 
-**Does not change:** the **gift flow stays narrow.** What an organizer buys and what a
+**Does not change:** the **gift flow stays narrow.** What an organizer sets up and what a
 contributor writes is purely appreciation-from-others. That is the acquisition engine and the
 thing that is actually differentiated; it must stay sharp. Marketing describes the gift, not the
 folder.
@@ -32,8 +32,8 @@ folder.
 material they already have, with nobody gifting them anything.
 
 ```
-Front door A — someone collects for you        → gift, viral, paid, fills the vault deeply
-Front door B — you seed it from what you have  → free, instant, no social cost, never empty
+Front door A — someone collects for you        → gift, viral, fills the vault deeply
+Front door B — you seed it from what you have  → solo, instant, no social cost, never empty
 ```
 
 B feeds A: a contributor shown their own vault can seed it in the same session instead of
@@ -152,7 +152,6 @@ Collection
   reveal_local_date, reveal_local_time, reveal_timezone   ← the INTENT
   reveal_at                   ← DERIVED from the above, recomputed nightly
   state : draft | collecting | moderating | scheduled | revealed | cancelled
-  paid, currency, payment_provider, payment_ref
 
 CollectionLink
   collection_id, token_hash   ← the secret itself is never stored

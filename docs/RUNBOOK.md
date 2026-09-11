@@ -12,14 +12,17 @@ footnote.
 
 ## 0. Four rules that hold on every page of this document
 
-1. **Once a reveal is scheduled, it fires.** Payment gates *scheduling*, never firing
-   (`STRATEGY.md` §3). If you are ever tempted to add a `paid` check to the firing path — during
-   an incident, to stop a charge-back, for any reason — do not. A refund is recoverable; a missed
-   birthday is not. `app.execute_reveal()` does not read `collection.paid` and must never start.
-2. **`mark_collection_paid` is service_role only.** It was a real vulnerability when `PUBLIC`
-   could execute it. `supabase/tests/03_payment_gate.sql` enforces this for the whole class of
-   functions and `tools/restore.sh` re-asserts it after every restore. Never grant it, never
-   weaken the test to make something pass.
+1. **Once a reveal is scheduled, it fires.** Nothing checked at firing time may stop it
+   (`TECH.md` §7.1, `STRATEGY.md` §3). If you are ever tempted to add a precondition to the
+   firing path — during an incident, for any reason — do not. A missed birthday is not
+   recoverable. `app.execute_reveal()` is guarded by `state = 'scheduled'` and nothing else, and
+   that must never change. *(Until 2026-09-11 this rule was phrased around payment; the product
+   is now free and the rule stands on its own.)*
+2. **No security-definer function is executable by `PUBLIC`, `anon` or `authenticated` unless
+   it was granted on purpose.** PostgreSQL's default ACL for a function is `EXECUTE TO PUBLIC`,
+   and that was once a real vulnerability here. The grant test in `supabase/tests/` enforces
+   this for the whole class of functions and `tools/restore.sh` re-asserts it after every
+   restore. Never grant it, never weaken the test to make something pass.
 3. **Never select message content.** No `select body from item` in a support query, no message
    text in a log line, a ticket, a screenshot or a Slack paste. Every query in this document
    selects ids, states and timestamps on purpose. `web/src/lib/log.ts` throws in development if
@@ -372,14 +375,16 @@ and drops the database again. It checks:
 - row-level security still enabled on every `public` table
 - policy, trigger, constraint and index counts per table
 - the routine inventory with its `SECURITY DEFINER` flags
-- **the EXECUTE grant on every routine, including PUBLIC** — this is where the payment gate is
-  re-asserted
+- **the EXECUTE grant on every routine, including PUBLIC** — this is where the
+  service_role-only perimeter (§0 rule 2) is re-asserted
 
-*Measured on the local stack:* 428 assertions across 17 tables reproduced exactly. And it bites:
-a backup taken with `--no-acl` — the plausible "make the restore quieter" edit — fails with 342
-differing assertions, three of them naming `mark_collection_paid` as executable by `PUBLIC`,
-`anon` and `authenticated`. PostgreSQL's default ACL for a function is `EXECUTE TO PUBLIC`, so a
-restore that drops ACLs silently reopens the vulnerability. That is the check to never remove.
+*Measured on the local stack (2026-09-09):* 428 assertions across 17 tables reproduced exactly.
+And it bites: a backup taken with `--no-acl` — the plausible "make the restore quieter" edit —
+fails with 342 differing assertions, among them the service_role-only routines showing as
+executable by `PUBLIC`, `anon` and `authenticated`. PostgreSQL's default ACL for a function is
+`EXECUTE TO PUBLIC`, so a restore that drops ACLs silently reopens the vulnerability. That is the
+check to never remove. *(The counts predate the removal of payments on 2026-09-11 and will
+differ; the mechanism does not.)*
 
 ### 4.3 Restore to scratch and look
 
@@ -412,7 +417,7 @@ every message in it and nobody able to sign in. **That is the mistake that looks
 
 Afterwards:
 
-1. Re-check `tools/restore.sh`'s verification output. Especially the payment-gate line.
+1. Re-check `tools/restore.sh`'s verification output. Especially the routine-grant lines.
 2. Point the worker and the web app at the new database.
 3. `select app.tick('operator', 100);` until the queue drains. Every job is a guarded transition,
    so nothing double-fires. Reveals whose local day has passed will hold — §2.

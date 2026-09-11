@@ -94,7 +94,6 @@ reset role;
 do $$
 declare v_coll uuid := (select v from t05 where k = 'coll')::uuid; v jsonb;
 begin
-  perform public.mark_collection_paid(v_coll, 'razorpay', 'ref05', 'INR', 49900);
   update public.collection set state = 'scheduled' where id = v_coll;
   v := app.execute_reveal(v_coll);
   if (v ->> 'revealed')::int <> 1 or (v ->> 'outstanding')::int <> 1 then

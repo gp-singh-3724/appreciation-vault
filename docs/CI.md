@@ -277,17 +277,17 @@ stub that makes a green check mean less than it says.
 
 | Area | Why CI is blind to it | What would unblock it |
 | --- | --- | --- |
-| **Payments — Razorpay and Paddle** | No merchant account exists. There is nothing to authenticate against, and a mocked gateway proves only that the mock works. | Real merchant accounts. Then a sandbox job that exercises the webhook signature path — the part most likely to be wrong. |
 | **KMS / envelope encryption** (`TECH.md` §6) | The per-vault data key wrapped by a KMS key needs a real KMS. Wrapping against a hard-coded local key would test the plumbing while asserting the opposite of the security property. | A provisioned KMS key and a CI identity allowed to `Encrypt`/`Decrypt` against it. |
 | **Cloudflare R2 media** (`TECH.md` §7.0) | No R2 credentials. Signed short-TTL URLs, lifecycle rules and the no-public-buckets rule are all unexercised. | R2 credentials in repository secrets and a bucket used only by CI. |
 | **Deploy of any kind** | No project, no domain, no remote. There is no deploy workflow here at all, on purpose. | §4.2. |
 
 What *is* covered without credentials, and is worth naming so nobody adds a redundant job: the
-payment **gate** is fully tested at the database level. `supabase/tests/03_payment_gate.sql`
-runs on every push and asserts that `mark_collection_paid` is `service_role` only — the thing
-that was a real vulnerability when `PUBLIC` could execute it — and it asserts it for the whole
-class of functions, not one name. The rule that payment gates *scheduling* and never *firing*
-(`STRATEGY.md` §3, `RUNBOOK.md` §0) is likewise a database property, and it is tested.
+security **perimeter** is fully tested at the database level. The grant test in
+`supabase/tests/` runs on every push and asserts that no security-definer function is
+executable by `anon`, `authenticated` or `PUBLIC` unless it was granted on purpose — the class
+of bug that was once a real vulnerability here, not one name. The rule that once a reveal is
+scheduled it fires (`TECH.md` §7.1, `RUNBOOK.md` §0) is likewise a database property, and it is
+tested.
 
 ### 4.2 Blocked on a decision only the owner can make
 

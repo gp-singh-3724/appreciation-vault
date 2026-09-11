@@ -38,7 +38,7 @@ features, not ops hygiene.
 | Auth | **Google Sign-In + email fallback.** Contributors need no account at all |
 | Media | **Cloudflare R2**, client-side compression before upload |
 | Web | **SvelteKit**, SSR, edge-hosted |
-| Payments | **Razorpay (India) + Paddle (rest of world)** behind one adapter |
+| Payments | **None.** The product is free — payments removed by the owner's decision, 2026-09-11 |
 | Encryption | Envelope encryption per vault, keys in KMS |
 
 ### 2.1 Why Postgres over Firebase
@@ -56,18 +56,12 @@ The cost is building the sync layer, which C1 already established is the easy pa
 
 ---
 
-## 3. Both markets, without paying for both twice
+## 3. Both markets, without building for both twice
 
-Two payment integrations before knowing whether anyone wants the product is real weight. The
-decision stands; the sequencing removes most of the cost.
-
-- **One payment interface, two adapters.** Provider choice is a runtime concern, not an
-  architectural one. Write the abstraction on day one.
-- **Razorpay integrates first** — Stage 0 collections are run with people you can actually
-  reach, which means India. UPI is not optional there; without it, conversion is near zero.
-- **Paddle before public global launch.** Merchant-of-record, so it absorbs VAT/GST/sales tax
-  worldwide. For a solo developer that burden is worth more than the fee.
-- **Price per geography** from the start — the data model should never assume one currency.
+Dual-market is a product decision, not a billing one. Serving India and the rest of the world
+from one codebase costs exactly two things, both in §3.1: **i18n from day one** and **a primary
+database in Mumbai**. There is no per-geography pricing, no currency in the data model, and no
+provider adapter. *(Payments were removed entirely by the owner's decision on 2026-09-11.)*
 
 ### 3.1 Consequences of dual-market that are easy to miss
 
@@ -84,8 +78,6 @@ decision stands; the sequencing removes most of the cost.
   reveal that fires on the wrong day is an unrecoverable failure.
 - **Moderation gets harder across languages.** Organizer moderation (`FEATURES.md` §4.6) carries
   more weight because automated help is weaker outside English.
-- **Print fulfilment (Stage 2) differs completely** between India and global. Two partners, or
-  launch print in one market only.
 
 ---
 
@@ -283,7 +275,6 @@ Compute is negligible at any plausible size. **This product is cheap to run, ind
 2. **Support** — and it is the worst kind. Someone locked out of a vault containing messages from
    a person who has died is not a normal ticket. Account recovery deserves real design attention,
    well before it is needed.
-3. **Print fulfilment** — physical logistics, in two markets.
 
 Budget attention there, not on servers.
 
@@ -300,7 +291,6 @@ which is required anyway for the Play privacy-policy URL.
 | FCM | Free, unlimited | $0 |
 | Resend (email) | Free — 3,000/month | $0 |
 | Sentry / Crashlytics | Free tiers | $0 |
-| Payments | Not needed for a free rollout | $0 |
 
 Pilot volume is trivial — roughly 300MB media and ~5MB database for 30 collections plus
 self-seeded content. That is 3% of R2's free allowance. Note that media never touches Supabase
@@ -330,7 +320,7 @@ and available time.
 ### 7.1 The highest-consequence component
 
 **The reveal scheduler.** A missed or mistimed reveal is a ruined birthday and an unrecoverable
-first impression — for the organizer who paid, the contributors who wrote, and the recipient.
+first impression — for the organizer who booked it, the contributors who wrote, and the recipient.
 Monitor it specifically, alert on it separately from everything else, and make it idempotent and
 replayable. It deserves more test coverage than any other part of the system.
 
@@ -424,9 +414,7 @@ custom CDN · realtime/websockets · GraphQL · an iOS target before Stage 2.
 3. Contributor web flow. **This is the surface that decides whether the product works**, so it
    gets built before the vault app, and it gets the most design time.
 4. Android vault, offline read path first, sync second.
-5. Razorpay.
-6. Moderation and reveal, end to end, with tests.
-7. Paddle, before any global launch.
+5. Moderation and reveal, end to end, with tests.
 
 **Check the Play testing requirement now, not at launch.** Personal accounts created on or after
 2023-11-13 need 12 testers for 14 days before production release, per app — unconfirmed for this

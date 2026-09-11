@@ -19,7 +19,7 @@
  *
  * It calls `scheduler_tick` for real, which runs due jobs against the local
  * database (heartbeat, maintenance, any seeded reveal). The §7.1 scenario at
- * the bottom also creates, pays and schedules a collection, moves its reveal
+ * the bottom also creates and schedules a collection, moves its reveal
  * job around the `not_after` boundary through `psql` (`AV_LIVE_DB_URL`,
  * defaulting to the local stack's Postgres) and pauses pg_cron while it runs.
  * Run it against a local stack only, never against anything real.
@@ -169,7 +169,7 @@ describe.skipIf(LIVE_URL === undefined)('the scheduler RPC surface actually exis
 //
 // The reveal scheduler "deserves more test coverage than any other part of the
 // system". These run the real path — public.create_collection →
-// mark_collection_paid → schedule_reveal → app.tick / run_job /
+// schedule_reveal → app.tick / run_job /
 // sweep_not_after / fail_job — and assert through what the worker actually
 // deploys: handleScheduled (the cron trigger) and handleFetch (/health/reveal),
 // wired with productionDeps against the live stack.
@@ -257,7 +257,7 @@ describe.skipIf(LIVE_URL === undefined)('TECH.md §7.1: the reveal boundary, thr
     poller?.resume();
   });
 
-  it('an organizer creates, pays for and schedules a reveal; not_after is the end of the recipient’s local day', async () => {
+  it('an organizer creates and schedules a reveal; not_after is the end of the recipient’s local day', async () => {
     const created = await rpc(
       'create_collection',
       {
@@ -275,16 +275,6 @@ describe.skipIf(LIVE_URL === undefined)('TECH.md §7.1: the reveal boundary, thr
     expect(created.status, await created.clone().text()).toBe(200);
     collectionId = (await created.json()) as string;
     expect(collectionId).toMatch(/^[0-9a-f-]{36}$/);
-
-    // Payment is the webhook's job: service_role, never the organizer.
-    const paid = await rpc('mark_collection_paid', {
-      p_collection_id: collectionId,
-      p_provider: 'razorpay',
-      p_payment_ref: `contract-test:${collectionId}`,
-      p_currency: 'INR',
-      p_amount_minor: 49900,
-    });
-    expect(paid.status, await paid.clone().text()).toBe(204);
 
     const scheduled = await rpc('schedule_reveal', { p_collection_id: collectionId }, organizerJwt);
     expect(scheduled.status, await scheduled.clone().text()).toBe(200);

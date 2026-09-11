@@ -215,7 +215,6 @@ export const SubmitRpcArgs = z.object({
 	p_body_lang: LanguageTag.optional(),
 	p_event_date: IsoDate.optional(),
 	p_event_date_precision: DatePrecision.optional(),
-	p_author_person_id: z.uuid().optional(),
 	p_media: z
 		.custom<Json>(
 			(value) =>

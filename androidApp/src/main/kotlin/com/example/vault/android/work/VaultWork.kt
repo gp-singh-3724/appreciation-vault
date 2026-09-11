@@ -53,9 +53,9 @@ object VaultWork {
         .build()
 
     /**
-     * Blobs wait for a connection that is not being paid for by the megabyte, and for a battery
-     * that is not about to die. Metadata does not: one message's text is a few hundred bytes and it
-     * is the thing the owner actually came for.
+     * Blobs wait for an unmetered connection and for a battery that is not about to die. Metadata
+     * does not: one message's text is a few hundred bytes and it is the thing the owner actually
+     * came for.
      */
     private val cheapNetwork = Constraints.Builder()
         .setRequiredNetworkType(NetworkType.UNMETERED)

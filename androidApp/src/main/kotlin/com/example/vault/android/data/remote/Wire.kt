@@ -251,10 +251,6 @@ internal object Wire {
         // Derived server-side and recomputed nightly. Display only; never recomputed here.
         revealAt = row.stamp("reveal_at"),
         state = CollectionState.fromWireName(row.str("state") ?: "draft"),
-        paid = row.bool("paid", false),
-        currency = row.str("currency"),
-        paymentProvider = row.str("payment_provider"),
-        paymentRef = row.str("payment_ref"),
         updatedAt = row.requireStamp("updated_at"),
     )
 

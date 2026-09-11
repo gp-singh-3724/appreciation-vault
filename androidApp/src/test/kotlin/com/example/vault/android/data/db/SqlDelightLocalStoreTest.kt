@@ -455,21 +455,24 @@ class SqlDelightLocalStoreTest {
 
     /**
      * The columns above are added by `migrations/1.sqm`. An installed vault is schema 1; it must
-     * open as schema 2 with every row it had and the positional `SELECT *` mappers still lined
-     * up — `ALTER TABLE … ADD COLUMN` appends, and the `.sq` declares the columns last for
-     * exactly that reason. The schema-1 shape is produced by dropping the two columns from a
-     * fresh schema-2 database, which is the same table SQLite would have on disk.
+     * open at the current schema with every row it had and the positional `SELECT *` mappers
+     * still lined up — `ALTER TABLE … ADD COLUMN` appends, and the `.sq` declares the columns
+     * last for exactly that reason. The schema-1 shape is produced by dropping the two columns
+     * from a fresh database (and putting back the payment columns `collection` carried until
+     * schema 3), which is the same table SQLite would have on disk.
      */
     @Test
-    fun `an installed schema-1 vault migrates to schema 2 with its rows intact`() {
+    fun `an installed schema-1 vault migrates to the current schema with its rows intact`() {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         VaultDatabase.Schema.create(driver)
-        // Schema 1 is schema 2 minus the two appended columns, and it is rebuilt from the DDL
-        // SQLite holds rather than typed out again, so it cannot drift from `Item.sq`. The
-        // regexes require the column to be the LAST one declared: if it is ever moved, this fails
-        // here rather than as a mis-mapped row on an upgraded phone.
+        // Schema 1 is the current schema minus the two appended columns, plus the payment
+        // columns 2.sqm removes. Both are rebuilt from the DDL SQLite holds rather than typed
+        // out again, so they cannot drift from the `.sq`. The regexes require the column to be
+        // the LAST one declared: if it is ever moved, this fails here rather than as a
+        // mis-mapped row on an upgraded phone.
         withoutLastColumn(driver, "item", "updated_at_wire")
         withoutLastColumn(driver, "outbox", "observed_stamp")
+        withSchema2PaymentColumns(driver)
         val id = "aaaaaaaa-0000-0000-0000-000000000001"
         driver.execute(
             null,
@@ -486,8 +489,8 @@ class SqlDelightLocalStoreTest {
             0,
         )
 
-        assertEquals(2L, VaultDatabase.Schema.version, "1.sqm is the only migration")
-        VaultDatabase.Schema.migrate(driver, 1L, 2L)
+        assertEquals(3L, VaultDatabase.Schema.version, "1.sqm and 2.sqm are the only migrations")
+        VaultDatabase.Schema.migrate(driver, 1L, 3L)
         val migrated = VaultDatabase(driver)
 
         val row = migrated.itemQueries.selectReadable(VAULT.value, Long.MAX_VALUE, ::vaultItemOf)
@@ -508,6 +511,112 @@ class SqlDelightLocalStoreTest {
             migrated.itemQueries.selectObservedStamp(id).executeAsOneOrNull(),
         )
     }
+
+    /**
+     * `migrations/2.sqm`. Schema 2 carried `paid`, `currency`, `payment_provider` and
+     * `payment_ref` on `collection`, BETWEEN `state` and `updated_at`. The product is free and
+     * the columns are gone from `Collection.sq`; an installed vault must come up at schema 3 with
+     * every collection row it had, `updated_at` read from the right position (the positional
+     * `SELECT *` mapper would otherwise be handed `paid`), no trace of the payment columns, and
+     * the index back in place.
+     */
+    @Test
+    fun `an installed schema-2 vault migrates to schema 3 with its collections intact and payment columns gone`() {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        VaultDatabase.Schema.create(driver)
+        withSchema2PaymentColumns(driver)
+        val id = "cccccccc-0000-0000-0000-000000000001"
+        driver.execute(
+            null,
+            """INSERT INTO collection (id, organizer_person_id, recipient_person_id, recipient_vault_id, occasion,
+                 deadline_at, reveal_local_date, reveal_local_time, reveal_timezone, reveal_at, state,
+                 paid, currency, payment_provider, payment_ref, updated_at)
+               VALUES ('$id', 'p-organizer', 'p-recipient', '${VAULT.value}', 'birthday',
+                 900, '2024-03-14', '09:00', 'Asia/Kolkata', 1_710_387_000_000, 'revealed',
+                 1, 'INR', 'razorpay', 'pay_ref', 4242)""",
+            0,
+        )
+
+        VaultDatabase.Schema.migrate(driver, 2L, 3L)
+        val migrated = VaultDatabase(driver)
+
+        val row = migrated.collectionQueries.selectCollection(id).executeAsOne()
+        assertEquals("birthday", row.occasion)
+        assertEquals("p-recipient", row.recipient_person_id)
+        assertEquals(900L, row.deadline_at)
+        assertEquals("2024-03-14", row.reveal_local_date)
+        assertEquals("09:00", row.reveal_local_time)
+        assertEquals("Asia/Kolkata", row.reveal_timezone)
+        assertEquals(1_710_387_000_000L, row.reveal_at)
+        assertEquals("revealed", row.state)
+        assertEquals(4242L, row.updated_at, "updated_at must be read from its own column, not paid's")
+
+        val columns = columnsOf(driver, "collection")
+        assertEquals(
+            listOf(
+                "id", "organizer_person_id", "recipient_person_id", "recipient_vault_id", "occasion",
+                "deadline_at", "reveal_local_date", "reveal_local_time", "reveal_timezone", "reveal_at",
+                "state", "updated_at",
+            ),
+            columns,
+            "no payment column survives, and the order matches Collection.sq",
+        )
+        val indexes = driver.executeQuery(
+            null,
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'collection' AND name = 'collection_by_vault'",
+            { cursor -> QueryResult.Value(cursor.next().value) },
+            0,
+        ).value
+        assertTrue(indexes, "collection_by_vault is recreated on the rebuilt table")
+        assertEquals(
+            listOf(id),
+            migrated.collectionQueries.selectRevealedCollections(VAULT.value).executeAsList().map { it.id },
+        )
+
+        // And the rebuilt table takes the current upsert.
+        SqlDelightLocalStore(migrated, VAULT).transaction {
+            upsertCollection(TestVault.collection(id, updatedAt = 5_000L))
+        }
+        assertEquals(5_000L, migrated.collectionQueries.selectCollection(id).executeAsOne().updated_at)
+    }
+
+    /**
+     * Recreates `collection` from its own stored DDL with schema 2's four payment columns put
+     * back in the position they had: between `state` and `updated_at`. Position is the point —
+     * the mapper is positional, and a rebuild that only appended them would not prove anything.
+     */
+    private fun withSchema2PaymentColumns(driver: JdbcSqliteDriver) {
+        val ddl = driver.executeQuery(
+            null,
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'collection'",
+            { cursor -> cursor.next(); QueryResult.Value(cursor.getString(0)) },
+            0,
+        ).value
+        assertNotNull(ddl, "no DDL for collection")
+        val stripped = ddl.replace(Regex("--[^\n]*"), "")
+        val pattern = Regex(",\\s*updated_at\\s+INTEGER NOT NULL DEFAULT 0\\s*\\)\\s*$")
+        assertTrue(pattern.containsMatchIn(stripped), "updated_at must be the last column of collection")
+        val schema2 = pattern.replace(
+            stripped,
+            ",\n    paid INTEGER NOT NULL DEFAULT 0,\n    currency TEXT,\n    payment_provider TEXT," +
+                "\n    payment_ref TEXT,\n    updated_at INTEGER NOT NULL DEFAULT 0\n)",
+        )
+        driver.execute(null, "DROP TABLE collection", 0)
+        driver.execute(null, schema2, 0)
+        driver.execute(null, "CREATE INDEX collection_by_vault ON collection (recipient_vault_id, reveal_at)", 0)
+        assertTrue("paid" in columnsOf(driver, "collection"), "the schema-2 shape carries paid")
+    }
+
+    private fun columnsOf(driver: JdbcSqliteDriver, table: String): List<String> = driver.executeQuery(
+        null,
+        "PRAGMA table_info($table)",
+        { cursor ->
+            val names = mutableListOf<String>()
+            while (cursor.next().value) names += cursor.getString(1)!!
+            QueryResult.Value(names.toList())
+        },
+        0,
+    ).value
 
     /** Recreates [table] from its own stored DDL with the trailing TEXT [column] removed. */
     private fun withoutLastColumn(driver: JdbcSqliteDriver, table: String, column: String) {

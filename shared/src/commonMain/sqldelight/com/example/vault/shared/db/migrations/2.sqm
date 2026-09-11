@@ -1,0 +1,38 @@
+-- Schema 2 -> 3. Four columns that `Collection.sq` no longer declares leave `collection`.
+--
+-- Schema 2 declared them between `state` and `updated_at`. They were never read by anything on
+-- the device, but their POSITION matters: the generated `SELECT *` mappers are positional, so a
+-- table with columns the `.sq` no longer declares would hand the first of them to the mapper as
+-- `updated_at` and mis-map every collection row on an upgraded phone. `ALTER TABLE … DROP
+-- COLUMN` is SQLite 3.35 and this dialect is 3.24, so the table is rebuilt the way the SQLite
+-- manual prescribes: create the new shape, copy every row by name, drop the old table, rename,
+-- recreate the index. No table references `collection` by foreign key, so the drop is
+-- unconstrained.
+--
+-- Nothing is lost: every row is copied. `collection` is server-owned and re-lands on the next
+-- sync page anyway, but a vault that opens at 3am must open with everything it had.
+CREATE TABLE collection_free (
+    id                   TEXT NOT NULL PRIMARY KEY,
+    organizer_person_id  TEXT NOT NULL,
+    recipient_person_id  TEXT NOT NULL,
+    recipient_vault_id   TEXT NOT NULL,
+    occasion             TEXT NOT NULL,
+    deadline_at          INTEGER,
+    reveal_local_date    TEXT NOT NULL,
+    reveal_local_time    TEXT NOT NULL,
+    reveal_timezone      TEXT NOT NULL,
+    reveal_at            INTEGER,
+    state                TEXT NOT NULL DEFAULT 'draft',
+    updated_at           INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO collection_free (
+    id, organizer_person_id, recipient_person_id, recipient_vault_id, occasion, deadline_at,
+    reveal_local_date, reveal_local_time, reveal_timezone, reveal_at, state, updated_at
+)
+SELECT
+    id, organizer_person_id, recipient_person_id, recipient_vault_id, occasion, deadline_at,
+    reveal_local_date, reveal_local_time, reveal_timezone, reveal_at, state, updated_at
+FROM collection;
+DROP TABLE collection;
+ALTER TABLE collection_free RENAME TO collection;
+CREATE INDEX collection_by_vault ON collection (recipient_vault_id, reveal_at);

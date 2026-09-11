@@ -4,10 +4,10 @@
  * `web/wrangler.jsonc` claims that every `platform.env.<NAME>` binding the app
  * reads is declared there. This is the check behind that claim, in both
  * directions: a binding the code reads but the file does not declare would
- * deploy fine and silently degrade to per-isolate behaviour (the payment
- * store's webhook dedupe went out exactly that way once — `AV_PAYMENTS` read
- * in payments/store.ts, absent from the file); a declared binding nothing
- * reads is a resource the owner is told to create for no reason.
+ * deploy fine and silently degrade to per-isolate behaviour (a KV-backed
+ * dedupe once went out exactly that way — read in code, absent from the
+ * file); a declared binding nothing reads is a resource the owner is told to
+ * create for no reason.
  *
  * Secrets are not bindings and are not scanned: they go through
  * `require(platform, name)` / `read(platform, name)` with a variable, which the
@@ -19,8 +19,6 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-import { isKVLike, KvPaymentStore, paymentStoreFor } from './payments/store.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const webSrc = resolve(here, '..', '..');
@@ -110,7 +108,8 @@ function declared(): { kv: Set<string>; r2: Set<string> } {
 test('every binding the server code reads is declared in wrangler.jsonc', () => {
 	const read = bindingsRead();
 	const { kv, r2 } = declared();
-	assert.ok(read.size >= 4, `expected the known binding reads to be found, saw ${[...read.keys()].join(', ')}`);
+	// AV_RATE_LIMIT, AV_IDEMPOTENCY, MEDIA_BUCKET.
+	assert.ok(read.size >= 3, `expected the known binding reads to be found, saw ${[...read.keys()].join(', ')}`);
 	const missing = [...read.entries()].filter(([name]) => !kv.has(name) && !r2.has(name));
 	assert.deepEqual(
 		missing,
@@ -124,25 +123,4 @@ test('every KV and R2 binding wrangler.jsonc declares is read somewhere', () => 
 	const { kv, r2 } = declared();
 	const unread = [...kv, ...r2].filter((name) => !read.has(name));
 	assert.deepEqual(unread, [], `declared but never read: ${unread.join(', ')}`);
-});
-
-test('AV_PAYMENTS is declared, and a bound namespace is what the payment store writes to', async () => {
-	const { kv } = declared();
-	assert.ok(kv.has('AV_PAYMENTS'));
-
-	const puts: string[] = [];
-	const fakeKv = {
-		async get() {
-			return null;
-		},
-		async put(key: string) {
-			puts.push(key);
-		}
-	};
-	assert.ok(isKVLike(fakeKv));
-	const store = paymentStoreFor({ env: { AV_PAYMENTS: fakeKv } });
-	assert.ok(store instanceof KvPaymentStore, 'a bound AV_PAYMENTS must be used, not the isolate map');
-	await store.recordEvent('razorpay', 'evt_1');
-	assert.equal(puts.length, 1, 'the event record must reach the namespace, not the isolate map');
-	assert.ok(!(paymentStoreFor({ env: {} }) instanceof KvPaymentStore));
 });

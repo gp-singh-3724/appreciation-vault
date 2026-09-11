@@ -33,7 +33,7 @@ same product, all the way through
     ↓
 what accumulates around it changes
     ↓
-  Stage 1: gift purchase          → consumers buy it
+  Stage 1: the gift               → people use it
   Stage 2: the vault gets used    → the reaching-out layer proves retention
   Stage 3: evidence + clinicians  → it is a mental health product, in the only
                                     sense that matters, without ever being
@@ -71,7 +71,7 @@ in `IDEA.md` §7 is precisely the thing this stage catches before it costs you s
 
 ### Stage 1 — The gift product
 
-Organizer-led birthday collections. Web contributor form, Android vault app, one-off purchase.
+Organizer-led birthday collections. Web contributor form, Android vault app, free.
 Scoped in §4 below.
 
 **Gate to Stage 2:** organizers repeat (a person who ran one collection runs another), and
@@ -123,7 +123,7 @@ The nine open questions from `IDEA.md` §9, decided.
 | 2 | Platform / stack | Web contributor flow + Android vault app. §5 |
 | 3 | v1 wedge occasion | **Birthday** |
 | 4 | Solo vs. group collect | **Group, organizer-led** (solo message also possible, free) |
-| 5 | Free / paid boundary | Contributing free, vault free forever, **organizer pays once per collection** |
+| 5 | Free / paid boundary | **Everything is free** — contributing, the vault, and booking the reveal. Payments removed by the owner's decision, 2026-09-11 |
 | 6 | Local-first vs. E2EE cloud | **Encrypted cloud with recovery**, not E2EE in v1 — see §6 |
 | 7 | Media types v1 | Collections: **text + one photo.** Owner may also add own photo/note/milestone — see `FEATURES.md` §1.1. Voice in Stage 2 |
 | 8 | Surprise or known | **Surprise by default**, organizer can disable |
@@ -158,23 +158,24 @@ which is a thing people already do, and already feel good about doing. The recip
 involved in the ask at all. The acquisition problem stops being a psychological problem and
 becomes a normal organizing problem.
 
-### Why the vault is free forever
+### Why the product is free
 
-Two reasons, one ethical and one commercial.
+**Decided by the owner, 2026-09-11: the product is free. No payments, ever, in this codebase.**
+This overrules the earlier recommendation that the organizer pays once per collection; that
+section was replaced on 2026-09-11.
 
-You must never paywall a person's own appreciation. It has to be there at 3am for someone whose
-card expired. That is not negotiable.
+You must never paywall a person's own appreciation. It has to be there at 3am for whoever needs
+it, with nothing in the way. That is not negotiable, and it now applies to the whole product:
+contributing is free, the vault is free, and booking the reveal is free.
 
-Commercially it is also correct: the vault is the retained asset and the growth surface, and
-self-care subscriptions convert badly anyway. The money is at the gift moment, which is a moment
-people already spend money at. **One-off, priced like a nice card, not a subscription.**
+The growth loop does not change. Contributing was always free and the vault was always free;
+the loop in §5 — a contributor is shown their own empty vault at the end — never depended on
+money. What changes is that booking a reveal no longer requires anything beyond picking the
+day.
 
-**Corrected 2026-09-08 — payment gates *scheduling*, not firing.** The earlier wording put the
-charge "at the point of sending the reveal." If the reveal job checks `paid` when it fires, then
-a card that expires between scheduling and the birthday produces a recipient who did nothing
-wrong receiving nothing on their birthday — at a moment nobody can go back and fix. Take payment
-as a precondition of scheduling; once scheduled, **the reveal fires unconditionally.** A refund
-is recoverable; a missed birthday is not.
+One rule from the earlier reasoning survives, because it was never really about money: **once a
+reveal is scheduled, it fires.** Nothing checked at firing time may stop a booked birthday. A
+missed birthday is not recoverable. See `TECH.md` §7.1 and `RUNBOOK.md` §0.
 
 ---
 
@@ -186,8 +187,8 @@ Ship exactly this. Nothing else.
 - Create a collection: recipient's name, birthday, a photo, a deadline.
 - Get a link. Share it wherever they already talk to people.
 - See who has written, nudge who has not.
-- Pay once, when booking the reveal. Payment gates *scheduling*, not firing (§3): once the day
-  is set, the reveal happens whatever happens to the card.
+- Book the reveal: pick the day. Nothing is charged — the product is free (§3). Once the day is
+  set, the reveal happens.
 
 **Contributor** (web, no install — non-negotiable)
 - Open link → see who it's for → pick a prompt → write → optionally attach a photo → done.
@@ -260,8 +261,8 @@ Chosen for one solo developer with an existing Android pipeline.
 - **iOS: not in v1.** It is a real gap — gift collections cross platforms and some recipients will
   be on iPhone. Mitigation: the reveal and a read-only vault work on the web for everyone, so an
   iPhone recipient is served, just not as well. Revisit at Stage 2.
-- **Backend:** managed, boring, minimal. You need collections, uploads, a scheduler for reveals
-  and nudges, and payments. Do not build infrastructure at this stage.
+- **Backend:** managed, boring, minimal. You need collections, uploads, and a scheduler for
+  reveals and nudges. Do not build infrastructure at this stage.
 - **Privacy policy URL** must be hosted on a domain independent of the unsettled company name —
   it gets baked into builds and Play Console, and changing it later forces a re-release.
 
@@ -312,9 +313,10 @@ Unchecked candidates, purely as direction: *Keepsake*, *Kindly*, *Held*, *Warmly
 
 ## 8. Still open
 
-- ~~**Market.**~~ **Decided 2026-09-08: both India and global.** Razorpay first, Paddle before
-  global launch, one payment adapter. See `TECH.md` §3.
-- **Price point** — still open, and now needs a figure per geography.
+- ~~**Market.**~~ **Decided 2026-09-08: both India and global.** Dual-market means i18n from
+  day one and the primary database in Mumbai. See `TECH.md` §3.
+- ~~**Price point.**~~ **Closed 2026-09-11: there is no price.** The product is free — payments
+  were removed entirely by the owner's decision.
 - **Reveal mechanics** — does the recipient get everything at once on the day, or spread out?
   Spreading it out is probably better for the vault and worse for the gift moment. Test in Stage 0.
 
@@ -326,7 +328,8 @@ Unchecked candidates, purely as direction: *Keepsake*, *Kindly*, *Held*, *Warmly
    is enough. Collect the corpus.
 2. **Write the five prompts properly** (§4.1) and test them in those real collections. This is the
    highest-leverage design work in the entire project.
-3. Decide market and price.
+3. ~~Decide market and price.~~ Market decided 2026-09-08 (`TECH.md` §3); there is no price —
+   the product is free (2026-09-11).
 4. Then, and only then, scope the build.
 
 No code until step 1 produces messages you can read.

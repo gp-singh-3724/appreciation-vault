@@ -172,9 +172,7 @@ reset role;
 -- anchor.said one from TEST 3c. Approve exactly one, let the reveal fire, then
 -- approve the other the next morning and check the recipient can read both.
 -- ===========================================================================
-select public.mark_collection_paid('cccccccc-0000-0000-0000-00000000c001',
-                                   'razorpay', 'pay_test', 'INR', 49900) \g /dev/null
-
+-- Nothing to pay (0009): the organizer books the reveal directly.
 set role authenticated;
 select set_config('request.jwt.claim.sub',
                   '22222222-2222-2222-2222-222222222222', false) \g /dev/null
@@ -323,7 +321,6 @@ begin
       'thing number ' || i, 'why it mattered ' || i, 'Friend ' || i);
   end loop;
 
-  perform public.mark_collection_paid(v_coll, 'razorpay', 'ref2', 'INR', 49900);
   update public.collection set state = 'scheduled' where id = v_coll;
   perform app.execute_reveal(v_coll);
 

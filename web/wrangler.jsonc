@@ -27,7 +27,7 @@
 	// deduplicated nothing across them.
 	//
 	// The code detects each binding and degrades without it (ratelimit.ts,
-	// idempotency.ts, payments/store.ts, c/[token]/media/+server.ts), so
+	// idempotency.ts, c/[token]/media/+server.ts), so
 	// `wrangler dev` with no resources still serves the contributor flow.
 	// src/lib/server/bindings.test.mts checks this file against the code: every
 	// `platform.env.<NAME>` binding the app reads must be declared here, and
@@ -48,15 +48,6 @@
 			//   wrangler kv namespace create AV_IDEMPOTENCY
 			"binding": "AV_IDEMPOTENCY",
 			"id": "REPLACE_WITH_KV_NAMESPACE_ID_AV_IDEMPOTENCY"
-		},
-		{
-			// src/lib/server/payments/store.ts — provider webhook event dedupe
-			// (payment.captured and friends) and the per-collection payment facts.
-			// Without it a provider retry that lands on a different isolate is
-			// only caught by the SQL guard.
-			//   wrangler kv namespace create AV_PAYMENTS
-			"binding": "AV_PAYMENTS",
-			"id": "REPLACE_WITH_KV_NAMESPACE_ID_AV_PAYMENTS"
 		}
 	],
 	"r2_buckets": [
@@ -74,8 +65,8 @@
 	]
 
 	// Secrets are NOT declared here; they are set with `wrangler secret put` and
-	// listed in src/lib/server/env.ts, payments/config.ts and reveal/deps.server.ts:
+	// listed in src/lib/server/env.ts and reveal/deps.server.ts:
 	//   SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, AV_SESSION_KEY,
 	//   R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY,
-	//   APP_ENV, KMS_KEY_ID, KMS_REGION, and the payment provider keys.
+	//   APP_ENV, KMS_KEY_ID, KMS_REGION.
 }

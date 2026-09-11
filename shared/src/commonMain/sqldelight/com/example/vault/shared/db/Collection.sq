@@ -1,5 +1,3 @@
-import kotlin.Boolean;
-
 -- =============================================================================================
 -- collection — an organizer-led gathering of messages for one occasion.
 --
@@ -27,13 +25,9 @@ CREATE TABLE collection (
 
     state                TEXT NOT NULL DEFAULT 'draft',
 
-    -- Payment gates SCHEDULING, not firing (STRATEGY.md §3). Once scheduled the reveal fires
-    -- unconditionally: a refund is recoverable, a missed birthday is not.
-    paid                 INTEGER AS Boolean NOT NULL DEFAULT 0,
-    currency             TEXT,
-    payment_provider     TEXT,
-    payment_ref          TEXT,
-
+    -- `updated_at` is the last column. Schema 2 carried four extra columns between `state` and
+    -- `updated_at`; migrations/2.sqm rebuilds an installed table into THIS shape, so the
+    -- positional `SELECT *` mappers line up on a migrated file exactly as on a fresh one.
     updated_at           INTEGER NOT NULL DEFAULT 0
 );
 
@@ -42,9 +36,8 @@ CREATE INDEX collection_by_vault ON collection (recipient_vault_id, reveal_at);
 upsertCollection:
 INSERT INTO collection (
     id, organizer_person_id, recipient_person_id, recipient_vault_id, occasion, deadline_at,
-    reveal_local_date, reveal_local_time, reveal_timezone, reveal_at, state,
-    paid, currency, payment_provider, payment_ref, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    reveal_local_date, reveal_local_time, reveal_timezone, reveal_at, state, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
     organizer_person_id = excluded.organizer_person_id,
     recipient_person_id = excluded.recipient_person_id,
@@ -56,10 +49,6 @@ ON CONFLICT(id) DO UPDATE SET
     reveal_timezone     = excluded.reveal_timezone,
     reveal_at           = excluded.reveal_at,
     state               = excluded.state,
-    paid                = excluded.paid,
-    currency            = excluded.currency,
-    payment_provider    = excluded.payment_provider,
-    payment_ref         = excluded.payment_ref,
     updated_at          = excluded.updated_at;
 
 selectCollection:

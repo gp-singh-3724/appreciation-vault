@@ -423,7 +423,7 @@ if (( IDENTITY_ERRORS > 0 )); then
 fi
 
 # The payment gate, called out by name. STRATEGY.md §3 and
-# supabase/tests/03_payment_gate.sql: mark_collection_paid is service_role ONLY.
+# supabase/tests/03_free_scheduling.sql: mark_collection_paid is service_role ONLY.
 # This is the assertion most likely to be quietly broken by a restore, because
 # PostgreSQL's default function ACL is EXECUTE TO PUBLIC.
 GATE_FAILURES=0
