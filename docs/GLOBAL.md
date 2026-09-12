@@ -69,9 +69,7 @@ ticket. As of 2026-09-13:
 |---|---|---|
 | Contributor flow | `web/messages/{locale}.json` | 86 keys, en/hi in sync |
 | **The anchors** | the same file | **29 keys** — 24 `prompt_*`, 5 `example_*` |
-| Reveal copy | `web/src/lib/components/reveal/copy.ts` | 18 keys, hand-rolled outside the catalogue |
-| Crisis copy | `web/src/lib/safety/copy.ts` | 8 keys, hand-rolled |
-| Reveal + crisis copy | the catalogue, since 2026-09-13 | 26 keys, moved out of two hand-rolled `STRINGS` objects |
+| Reveal + crisis copy | the catalogue, since 2026-09-13 | 26 keys, lifted out of two hand-rolled `STRINGS` objects |
 | Organizer — collection screens | the catalogue, since 2026-09-13 | 115 keys, English only |
 | Organizer — `account/**` | `web/src/routes/o/(signed-in)/account/**` | **still hardcoded English — 127 strings** |
 | Android | `androidApp/src/main/res/values-{locale}/strings.xml` | 69 strings |
@@ -88,9 +86,11 @@ only, declared key by key in `web/messages/pending.json`, which
 declared fails the build, and a declared key that has since been translated fails too, so
 the list can only be drained. Coverage prints in CI.
 
-**A catalogue key-parity gate must fail the build**, the way the light/dark token gate in
-`build-logic/tokens/Gates.kt` does. A missing key silently rendering English is exactly the
-failure that gate exists to prevent for colour.
+**The key-parity gate exists** — `web/src/lib/messages-parity.test.mts`, the same argument
+as the light/dark token gate in `build-logic/tokens/Gates.kt`. It was written because the
+claim in `ci.yml` that a missing Hindi string already failed CI was untrue: deleting an
+anchor title compiled cleanly and served Hindi readers English. The web suite it lives in
+was itself not running in CI until the same change.
 
 ---
 
@@ -104,8 +104,9 @@ Deliberately **not** mounted:
 - **`/r`, the reveal.** The page is one choreographed beat that `DESIGN.md` §7 owns. A
   control above its first frame is a design decision, and belongs to whoever owns that
   section.
-- **`/o`, the organizer.** It is hardcoded English, so the control would visibly do
-  nothing. It goes in with §2's work.
+- **`/o`, the organizer.** Its collection screens are now in the catalogue but nothing is
+  translated yet, so a switch would still show English — a lever that appears to work and
+  does not. It goes in when `pending.json` drains, along with `account/**`.
 
 Android has no in-app switcher and `locales_config.xml` offers only `en` and `hi`. Adding a
 locale there needs `ACTION_APP_LOCALE_SETTINGS` and translated strings in the same change —
@@ -121,9 +122,11 @@ shared vertical box on all six faces and documents the consequences — Tamil ov
 
 Two known gaps, both recorded rather than fixed:
 
-- **Web per-script type routing branches on Devanagari only.** The Gurmukhi and Tamil type
-  tokens are generated from `shared/design/type.json` and unused; Android routes all three
-  correctly via `Primitives.kt:messageToken`. `type.json`'s own `$gap` key says so.
+- ~~Web per-script type routing branches on Devanagari only.~~ **Fixed 2026-09-13.**
+  `lib/script.ts` carries Android's own language lists and `script.test.mts` reads
+  `Primitives.kt` and fails if the two drift. The lists had already drifted three ways: one
+  card had `doi`/`brx`, the other a four-language regex, and Android has `bho`, which
+  neither had.
 - **RTL is effectively absent.** `android:supportsRtl="true"` is declared and unexercised;
   the web sets no `dir` attribute anywhere and uses logical CSS properties in 7 files.
   Arabic and Hebrew are therefore their own project, not one more language — a new face,
