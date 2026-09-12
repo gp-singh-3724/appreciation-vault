@@ -37,15 +37,65 @@ declare
   v_auth_o    uuid := null;
   v_type      public.item_type;
 begin
+  -- GoTrue looks a user up by (email, aud), not by email alone, and it creates
+  -- one when that lookup misses. A row carrying only (id, email) is therefore
+  -- WORSE than no row at all: the lookup misses, GoTrue tries to insert, and
+  -- `users_email_partial_key` rejects it with a 500. Signing in as the
+  -- organizer then fails forever, on every local checkout, with an error that
+  -- names a unique index and not the cause. So these rows are written the way
+  -- GoTrue writes them — aud, role, a confirmed email, provider metadata, and
+  -- the matching auth.identities row — or not at all.
   begin
-    insert into auth.users (id, email)
-    values ('11111111-1111-1111-1111-111111111111', 'recipient@example.test'),
-           ('22222222-2222-2222-2222-222222222222', 'organizer@example.test')
+    -- confirmation_token, recovery_token, email_change_token_new and
+    -- email_change are the four text columns on auth.users with no '' default.
+    -- GoTrue scans them into plain Go strings, so a NULL is not "no token" —
+    -- it is `converting NULL to string is unsupported` on every lookup, which
+    -- surfaces as another 500 at sign-in. The remaining token columns already
+    -- default to ''.
+    insert into auth.users (
+      instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+      raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+      confirmation_token, recovery_token, email_change_token_new, email_change)
+    values
+      ('00000000-0000-0000-0000-000000000000',
+       '11111111-1111-1111-1111-111111111111', 'authenticated', 'authenticated',
+       'recipient@example.test', '', clock_timestamp(),
+       '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb,
+       clock_timestamp(), clock_timestamp(), '', '', '', ''),
+      ('00000000-0000-0000-0000-000000000000',
+       '22222222-2222-2222-2222-222222222222', 'authenticated', 'authenticated',
+       'organizer@example.test', '', clock_timestamp(),
+       '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb,
+       clock_timestamp(), clock_timestamp(), '', '', '', '')
     on conflict (id) do nothing;
+
+    insert into auth.identities (
+      provider_id, user_id, identity_data, provider, created_at, updated_at)
+    values
+      ('11111111-1111-1111-1111-111111111111',
+       '11111111-1111-1111-1111-111111111111',
+       '{"sub":"11111111-1111-1111-1111-111111111111","email":"recipient@example.test","email_verified":true}'::jsonb,
+       'email', clock_timestamp(), clock_timestamp()),
+      ('22222222-2222-2222-2222-222222222222',
+       '22222222-2222-2222-2222-222222222222',
+       '{"sub":"22222222-2222-2222-2222-222222222222","email":"organizer@example.test","email_verified":true}'::jsonb,
+       'email', clock_timestamp(), clock_timestamp())
+    on conflict (provider_id, provider) do nothing;
+
     v_auth_r := '11111111-1111-1111-1111-111111111111';
     v_auth_o := '22222222-2222-2222-2222-222222222222';
   exception when others then
+    -- A GoTrue version whose columns differ. Roll the half-written rows back:
+    -- a partial auth.users row is the exact failure described above.
     raise notice 'seed: could not link auth.users (%); seeding accountless people', sqlstate;
+    delete from auth.identities
+     where user_id in ('11111111-1111-1111-1111-111111111111',
+                       '22222222-2222-2222-2222-222222222222');
+    delete from auth.users
+     where id in ('11111111-1111-1111-1111-111111111111',
+                  '22222222-2222-2222-2222-222222222222');
+    v_auth_r := null;
+    v_auth_o := null;
   end;
 
   insert into public.person (id, auth_user_id, display_name, timezone, locale) values
@@ -55,6 +105,20 @@ begin
   on conflict (id) do nothing;
 
   insert into public.vault (id, owner_person_id) values (v_vault, v_recipient)
+  on conflict (id) do nothing;
+
+  -- Kabir owns one too. "Every signed-in human owns a vault" is an invariant the
+  -- app relies on, not a nicety: the auth callback finds a person by way of
+  -- their vault (`auth_user_id` is not in the SELECT grant of 0002, so there is
+  -- no other way back), and an account-linked person with no vault sends it down
+  -- a recovery path that insert-conflicts on the person row and then cannot tell
+  -- which of the visible people is the caller — `person_select` is
+  -- `app.person_visible(id)`, which for an organizer includes the recipient. The
+  -- result was a redirect loop on every organizer sign-in, with the cause logged
+  -- three layers away as a 23505. A seeded organizer with no vault is not a
+  -- smaller fixture; it is a state the product says cannot exist.
+  insert into public.vault (id, owner_person_id)
+  values ('bbbbbbbb-0000-0000-0000-00000000b002', v_organizer)
   on conflict (id) do nothing;
 
   -- Reveal intent, not an instant: local date, local time, IANA zone.

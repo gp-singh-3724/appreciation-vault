@@ -59,8 +59,17 @@
 			// (secrets, see src/lib/server/env.ts) address over the S3 API for the
 			// direct-PUT path and for signed reads.
 			//   wrangler r2 bucket create appreciation-vault-media
+			//
+			// This placeholder is spelt in VALID bucket-name form (lowercase,
+			// hyphens) on purpose, even though no such bucket exists. Wrangler
+			// validates the *format* of bucket_name while reading the config, and
+			// adapter-cloudflare calls getPlatformProxy() on every request in
+			// `vite dev` — so an invalid-format placeholder here 500s every route
+			// locally, including the contributor link, with an error that names R2
+			// and not the page. A deploy still refuses (the bucket is absent), which
+			// is the failure this placeholder is for.
 			"binding": "MEDIA_BUCKET",
-			"bucket_name": "REPLACE_WITH_R2_BUCKET_NAME"
+			"bucket_name": "replace-with-r2-bucket-name"
 		}
 	]
 

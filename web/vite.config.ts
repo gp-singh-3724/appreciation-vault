@@ -16,5 +16,21 @@ export default defineConfig({
 			cookieName: 'av_locale'
 		}),
 		sveltekit()
-	]
+	],
+
+	server: {
+		// Pinned to 127.0.0.1 to match `site_url` in supabase/config.toml, and
+		// NOT left at Vite's default.
+		//
+		// Vite serves `localhost`, which for auth is a different origin from
+		// 127.0.0.1: the PKCE verifier cookie is set on whichever origin asked
+		// for the link, and GoTrue's allow-list names 127.0.0.1. With the two out
+		// of step, GoTrue refuses the app's /o/auth/callback redirect, silently
+		// falls back to site_url, and drops the code on a route that does not
+		// handle one — so the sign-in mail arrives and clicking it does nothing
+		// at all. Making the dev origin the trusted origin is the whole fix.
+		host: '127.0.0.1',
+		port: 5173,
+		strictPort: true
+	}
 });
