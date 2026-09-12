@@ -20,13 +20,19 @@
  * sentence in the wrong language on a screen somebody reads once, in a moment
  * that does not come again.
  *
- * ── THE TWO PROPERTIES ──
+ * ── THE PROPERTIES ──
  *
- * 1. Every locale carries every key.
+ * 1. Every locale carries every key, or names the gap in `messages/pending.json`
+ *    — extracting a screen's hardcoded English and translating it are two
+ *    different jobs, and the second needs a person this repository cannot hire.
  * 2. Every locale's version of a key takes the same placeholders. A translation
  *    that drops `{name}` is worse than a missing one: it renders a grammatical
  *    sentence with the person left out of it, on a product whose first rule
  *    (`PROMPTS.md` §5) is to render the recipient's name and never a pronoun.
+ * 3. Neither of the two escape hatches above may rot. An allowlisted placeholder
+ *    gap that no longer exists, and a pending key that has since been
+ *    translated, are both failures — otherwise the first person to fix a string
+ *    silently switches the gate off for it.
  */
 
 import { readFileSync } from 'node:fs';
@@ -66,24 +72,54 @@ function placeholders(message: string): string[] {
 	return [...new Set(message.match(/\{[a-zA-Z0-9_]+\}/g) ?? [])].sort();
 }
 
-test('every locale carries every key', () => {
+/**
+ * Keys that exist in the base locale and have not been translated yet, per
+ * locale. Checked in at `web/messages/pending.json`.
+ *
+ * ── WHY THIS IS A FILE AND NOT A LOOSENED TEST ──
+ *
+ * Extracting a screen's hardcoded English into the catalogue and translating it
+ * are two different jobs, and only the first is engineering. Without somewhere
+ * to record the gap there are three bad options: hold the extraction until a
+ * translator is free, ship machine-drafted copy into a product whose Hindi
+ * already carries a "NOT REVIEWED BY A NATIVE SPEAKER" banner, or weaken the
+ * gate for everything.
+ *
+ * So an untranslated key is declared, by name, in a file that shows up in a
+ * diff. The list is a to-do with a test behind it: nothing may be listed that
+ * is actually translated, and nothing may be missing that is not listed.
+ */
+const PENDING = new URL('../../messages/pending.json', import.meta.url);
+
+function pending(): Record<string, string[]> {
+	try {
+		return JSON.parse(readFileSync(PENDING, 'utf8')) as Record<string, string[]>;
+	} catch {
+		return {};
+	}
+}
+
+test('every locale carries every key, or declares it pending', () => {
 	const { baseLocale, locales } = settings();
 	const base = catalogue(baseLocale);
 	const baseKeys = Object.keys(base).sort();
+	const awaiting = pending();
 
 	for (const locale of locales) {
 		if (locale === baseLocale) continue;
 		const other = catalogue(locale);
 		const otherKeys = Object.keys(other).sort();
+		const declared = new Set(awaiting[locale] ?? []);
 
-		const missing = baseKeys.filter((k) => !(k in other));
+		const missing = baseKeys.filter((k) => !(k in other) && !declared.has(k));
 		const extra = otherKeys.filter((k) => !(k in base));
 
 		assert.deepEqual(
 			missing,
 			[],
-			`${locale}.json is missing ${missing.length} key(s) that ${baseLocale}.json has. ` +
-				`Paraglide will silently serve ${baseLocale} for each one: ${missing.join(', ')}`
+			`${locale}.json is missing ${missing.length} key(s) that ${baseLocale}.json has, and ` +
+				`does not declare them in messages/pending.json. Paraglide will silently serve ` +
+				`${baseLocale} for each one: ${missing.join(', ')}`
 		);
 		assert.deepEqual(
 			extra,
@@ -230,4 +266,59 @@ test('no message is left empty or untranslated-by-copy in a non-base locale', ()
 				`catalogue, not a translated one.`
 		);
 	}
+});
+
+test('nothing declared pending has quietly been translated', () => {
+	/*
+	 * The list rots the same way the placeholder allowlist does: somebody
+	 * translates a string, forgets to remove its name here, and the key is then
+	 * exempt from the missing-key check forever. An entry that is no longer
+	 * missing is a failure, so draining the list is enforced rather than hoped
+	 * for.
+	 */
+	const { baseLocale, locales } = settings();
+	const base = catalogue(baseLocale);
+	const awaiting = pending();
+
+	for (const [locale, keys] of Object.entries(awaiting)) {
+		assert.ok(
+			locales.includes(locale),
+			`messages/pending.json names locale "${locale}", which is not in settings.json`
+		);
+		const other = catalogue(locale);
+
+		const done = keys.filter((k) => k in other);
+		assert.deepEqual(
+			done,
+			[],
+			`These are translated in ${locale}.json but still listed in messages/pending.json. ` +
+				`Remove them, or they stay exempt from the missing-key check: ${done.join(', ')}`
+		);
+
+		const unknown = keys.filter((k) => !(k in base));
+		assert.deepEqual(
+			unknown,
+			[],
+			`messages/pending.json lists key(s) that ${baseLocale}.json does not have — either ` +
+				`a typo or a string that was deleted: ${unknown.join(', ')}`
+		);
+	}
+});
+
+test('the pending list is visible, and reported', () => {
+	/*
+	 * Not an assertion about size — a growing list is a legitimate state while a
+	 * surface is being extracted ahead of translation. It prints, so the number
+	 * is in the CI log rather than only in a file nobody opens.
+	 */
+	const { baseLocale, locales } = settings();
+	const total = Object.keys(catalogue(baseLocale)).length;
+	const awaiting = pending();
+	for (const locale of locales) {
+		if (locale === baseLocale) continue;
+		const n = (awaiting[locale] ?? []).length;
+		const pct = Math.round(((total - n) / total) * 100);
+		console.log(`    ${locale}: ${total - n}/${total} translated (${pct}%), ${n} pending`);
+	}
+	assert.ok(true);
 });
