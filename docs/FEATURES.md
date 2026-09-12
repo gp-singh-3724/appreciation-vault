@@ -487,7 +487,11 @@ Against `STRATEGY.md` §4, the wide-vault decision adds exactly this and nothing
 - The contributor's own vault is **seedable on the spot**, not an empty room.
 
 Still not in v1: voice, video, widget, search, themes, print, trusted circle, direct messages,
-bulk import, iOS, and anything resembling a feed.
+bulk import, and anything resembling a feed.
+
+**iOS was removed from that list on 2026-09-13** and is now a native app — `STRATEGY.md` §4
+and `GLOBAL.md`. It is the one item here that was holding back the person the product is for
+rather than a feature the product could do without.
 
 ---
 

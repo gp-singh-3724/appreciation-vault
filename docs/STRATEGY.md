@@ -291,13 +291,20 @@ Ship exactly this. Nothing else.
 - **One vault, for life.** A second collection — this year's, or a different organizer's — is
   added to it, after being asked (§3, Door B). Never a second account.
 - Android app: the vault. Read, revisit, archive per contributor.
+- **iPhone: a native app, decided 2026-09-13.** Until it ships, an iPhone recipient has the
+  read-only web vault and no offline copy — which is C1 unmet for them, and the largest
+  single gap in the product (`docs/review/STUDY-FREE-2026-09-12.md` [F8]). It is native
+  rather than a PWA because the recipient is the person this exists for, and the shared
+  module already carries a commented iOS target for it. See `GLOBAL.md`.
 - **Add their own** — photo, note, milestone, or a saved screenshot of a kind message. Four
   types, one flow. This is the wide-vault decision (`FEATURES.md` §1.1) and it means a vault is
   never empty, even before anyone has written for its owner.
 - Export everything, any time, no account needed to keep it.
 
 **Not in v1:** voice, video, widget, search, themes, print, trusted circle, direct messages,
-bulk import, iOS, and anything resembling a feed.
+bulk import, and anything resembling a feed.
+
+*iOS left this list on 2026-09-13* — see the recipient bullets above and `GLOBAL.md`.
 
 **Never:** AI drafting or polishing of message content.
 
