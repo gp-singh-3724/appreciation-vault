@@ -38,3 +38,6 @@ supabase/.branches/
 # that git does not ignore, so these two rules are load-bearing, not tidiness.
 .backups/
 .media/
+
+# Demo recording — a 5MB artifact regenerable from /tmp/av-video/drive*.sh
+appreciation-vault-tour.mp4
