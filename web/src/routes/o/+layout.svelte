@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	/**
 	 * The organizer shell. Deliberately almost nothing: a way home, a way out,
 	 * and the page.
@@ -15,14 +16,14 @@
 </script>
 
 <svelte:head>
-	<title>Appreciation Vault</title>
+	<title>{m.organizer_layout_appreciation_vault()}</title>
 </svelte:head>
 
 <div class="shell">
 	{#if !data.configured}
 		<div class="unconfigured">
 			<Note tone="marked">
-				This deployment has no database configured, so nothing here can load. Set
+				{m.organizer_layout_this_deployment_has_no_database()}
 				<code>SUPABASE_URL</code> and <code>SUPABASE_ANON_KEY</code> and reload.
 			</Note>
 		</div>

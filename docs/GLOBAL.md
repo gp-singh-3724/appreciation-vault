@@ -71,13 +71,22 @@ ticket. As of 2026-09-13:
 | **The anchors** | the same file | **29 keys** — 24 `prompt_*`, 5 `example_*` |
 | Reveal copy | `web/src/lib/components/reveal/copy.ts` | 18 keys, hand-rolled outside the catalogue |
 | Crisis copy | `web/src/lib/safety/copy.ts` | 8 keys, hand-rolled |
-| **Organizer screens** | `web/src/routes/o/**` | **hardcoded English — no `getLocale()` anywhere** |
+| Reveal + crisis copy | the catalogue, since 2026-09-13 | 26 keys, moved out of two hand-rolled `STRINGS` objects |
+| Organizer — collection screens | the catalogue, since 2026-09-13 | 115 keys, English only |
+| Organizer — `account/**` | `web/src/routes/o/(signed-in)/account/**` | **still hardcoded English — 127 strings** |
 | Android | `androidApp/src/main/res/values-{locale}/strings.xml` | 69 strings |
 
-The organizer row is the blocking one. Adding a language today produces a product that
-speaks the new language to contributors and English to the person running the collection.
-Moving the two hand-rolled `STRINGS` objects into the catalogue and translating `/o` comes
-before language number three, not after.
+**`account/**` is deliberately left.** Phase 1.4 of the going-global plan rewrites exactly
+those six screens to carry the owner-held key — the claim flow, the recovery code, the
+handover. Extracting them now means extracting them twice and handing a translator strings
+that are about to change. They are the last 127 of the original 229, and they come after
+Phase 1.
+
+**Extraction and translation are different jobs.** Everything extracted so far is English
+only, declared key by key in `web/messages/pending.json`, which
+`web/src/lib/messages-parity.test.mts` enforces: a key that is neither translated nor
+declared fails the build, and a declared key that has since been translated fails too, so
+the list can only be drained. Coverage prints in CI.
 
 **A catalogue key-parity gate must fail the build**, the way the light/dark token gate in
 `build-logic/tokens/Gates.kt` does. A missing key silently rendering English is exactly the

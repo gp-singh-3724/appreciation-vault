@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 	import Screen from '$lib/components/organizer/Screen.svelte';
 	import Card from '$lib/components/organizer/Card.svelte';
@@ -48,11 +49,11 @@
 </script>
 
 <svelte:head>
-	<title>Your collections · Appreciation Vault</title>
+	<title>{m.organizer_home_your_collections_appreciation_vault()}</title>
 </svelte:head>
 
 <Screen
-	eyebrow="Yours"
+	eyebrow={m.organizer_home_eyebrow_yours()}
 	title={data.collections.length > 0 ? 'What you are collecting' : 'Collect something for someone'}
 	lede={data.collections.length > 0
 		? undefined
@@ -66,14 +67,12 @@
 		-->
 		<Card>
 			<Note>
-				It is yours. Everything written for you is on this account now — sign in to the app with
-				the same address and it will be there.
+				{m.organizer_home_it_is_yours_everything_written()}
 			</Note>
 			<Note tone="quiet">
-				Now is a good moment to make a recovery code, so that losing this mailbox one day is not
-				the end of it.
+				{m.organizer_home_now_is_a_good_moment()}
 			</Note>
-			<Button variant="quiet" href="/o/account/code">Make a recovery code</Button>
+			<Button variant="quiet" href="/o/account/code">{m.organizer_home_make_a_recovery_code()}</Button>
 		</Card>
 	{/if}
 
@@ -94,7 +93,7 @@
 	{/if}
 
 	<Button variant={data.collections.length > 0 ? 'quiet' : 'primary'} href="/o/new" wide>
-		Start a collection
+		{m.organizer_home_start_a_collection()}
 	</Button>
 
 	{#if data.collections.length > 0}

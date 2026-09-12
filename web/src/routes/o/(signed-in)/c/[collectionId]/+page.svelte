@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	import { enhance } from '$app/forms';
 	import type { ActionData, PageData } from './$types';
 	import Screen from '$lib/components/organizer/Screen.svelte';
@@ -104,7 +105,7 @@
 
 <Screen
 	back={{ href: '/o', label: 'All your collections' }}
-	eyebrow="Collecting for"
+	eyebrow={m.organizer_collection_eyebrow_collecting_for()}
 	title={collection.recipientName}
 	lede={revealSentence(
 		collection.revealLocalDate,
@@ -160,14 +161,14 @@
 			<a href="/o/c/{collection.id}/share">
 				<Card sunken>
 					<span class="label">The link</span>
-					<span class="sub">Copy it, or send it straight to a WhatsApp group.</span>
+					<span class="sub">{m.organizer_collection_copy_it_or_send_it()}</span>
 				</Card>
 			</a>
 
 			<a href="/o/c/{collection.id}/progress">
 				<Card sunken>
-					<span class="label">Who has written</span>
-					<span class="sub">And a way to ask the ones who have not.</span>
+					<span class="label">{m.organizer_collection_who_has_written()}</span>
+					<span class="sub">{m.organizer_collection_and_a_way_to_ask()}</span>
 				</Card>
 			</a>
 		{/if}
@@ -197,7 +198,7 @@
 		{#if !revealed}
 			<a href="/o/c/{collection.id}/schedule">
 				<Card sunken>
-					<span class="label">Set the day</span>
+					<span class="label">{m.organizer_collection_set_the_day()}</span>
 					<span class="sub">
 						{#if collection.state === 'scheduled'}
 							Set. It happens whatever else does.
@@ -214,12 +215,12 @@
 
 	{#if claim?.claimed}
 		<Card>
-			<span class="label">In the app</span>
+			<span class="label">{m.organizer_collection_in_the_app()}</span>
 			<Note>{claimedLine}</Note>
 			{#if claim.claimedVia === 'recovery_code'}
-				<Note tone="quiet">It moved there with a recovery code.</Note>
+				<Note tone="quiet">{m.organizer_collection_it_moved_there_with_a()}</Note>
 			{:else if claim.claimedVia === 'handover'}
-				<Note tone="quiet">It moved there with the handover code you gave them.</Note>
+				<Note tone="quiet">{m.organizer_collection_it_moved_there_with_the()}</Note>
 			{/if}
 			<Note tone="quiet">
 				If that is not {collection.recipientName}'s address, tell us. The link can no longer
@@ -240,7 +241,7 @@
 					invitation written about her in the third person, which is what a
 					defaulted `shareHref` used to put there.
 				-->
-				<ShareLink url={recipientLink} shareHref={whatsappOpenHref()} shareLabel="Open WhatsApp" />
+				<ShareLink url={recipientLink} shareHref={whatsappOpenHref()} shareLabel={m.organizer_collection_shareLabel_open_whatsapp()} />
 				<Note tone="quiet">
 					Copy it, open your chat with {collection.recipientName}, and say it in your own
 					words — the button opens WhatsApp with nothing written in it.
@@ -284,9 +285,9 @@
 					</Note>
 				{/if}
 				{#if linkProblem === 'refused'}
-					<Note tone="marked">The link could not be made. Try again in a moment.</Note>
+					<Note tone="marked">{m.organizer_collection_the_link_could_not_be()}</Note>
 				{:else if linkProblem === 'not_scheduled'}
-					<Note tone="marked">Set the day first.</Note>
+					<Note tone="marked">{m.organizer_collection_set_the_day_first()}</Note>
 				{/if}
 				{#if linkRevoked}
 					<Note tone="quiet">
@@ -369,13 +370,12 @@
 
 	{#if !anythingArrived && !revealed}
 		<Note tone="quiet">
-			Nothing yet is normal. Most collections sit still for a few days and then arrive all at
-			once, usually after someone posts the link a second time.
+			{m.organizer_collection_nothing_yet_is_normal_most()}
 		</Note>
 	{/if}
 
 	{#if !revealed}
-		<Button variant="quiet" href="/o/c/{collection.id}/share" wide>Share the link</Button>
+		<Button variant="quiet" href="/o/c/{collection.id}/share" wide>{m.organizer_collection_share_the_link()}</Button>
 	{/if}
 </Screen>
 

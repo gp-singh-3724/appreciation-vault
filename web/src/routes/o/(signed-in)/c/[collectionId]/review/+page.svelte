@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	import type { ActionData, PageData } from './$types';
 	import Screen from '$lib/components/organizer/Screen.svelte';
 	import Card from '$lib/components/organizer/Card.svelte';
@@ -41,7 +42,7 @@
 </script>
 
 <svelte:head>
-	<title>Reading what came in · Appreciation Vault</title>
+	<title>{m.organizer_review_reading_what_came_in_appreciation()}</title>
 </svelte:head>
 
 <Screen
@@ -58,7 +59,7 @@
 			is no longer yours to change. Anything still waiting below is.
 		</Note>
 	{:else if form?.problem}
-		<Note tone="marked">That did not go through. Try it again.</Note>
+		<Note tone="marked">{m.organizer_review_that_did_not_go_through()}</Note>
 	{/if}
 
 	{#if data.messages.length === 0}
@@ -72,23 +73,21 @@
 					yours to change any more.
 				</Note>
 			{:else}
-				<Note>Nothing has come in yet.</Note>
+				<Note>{m.organizer_review_nothing_has_come_in_yet()}</Note>
 				<Note tone="quiet">
-					There is nothing to do here until somebody writes. Most collections fill up after
-					the link gets posted a second time.
+					{m.organizer_review_there_is_nothing_to_do()}
 				</Note>
 			{/if}
 		</Card>
 		{#if !dayHasCome}
-			<Button variant="quiet" href="/o/c/{collection.id}/progress" wide>Ask again</Button>
+			<Button variant="quiet" href="/o/c/{collection.id}/progress" wide>{m.organizer_review_ask_again()}</Button>
 		{/if}
 	{:else}
 		{#if stillToRead}
 			<Note>{waitingSentence(pending.length)}</Note>
 			{#if dayHasCome}
 				<Note tone="quiet">
-					Reading one now still sends it. It arrives on its own, the moment you keep it —
-					late, which is not the same as never.
+					{m.organizer_review_reading_one_now_still_sends()}
 				</Note>
 			{/if}
 		{/if}
@@ -136,11 +135,11 @@
 
 		{#if collection.state === 'collecting'}
 			<form method="POST" action="?/close">
-				<Button variant="plain" type="submit">Close it to new messages</Button>
+				<Button variant="plain" type="submit">{m.organizer_review_close_it_to_new_messages()}</Button>
 			</form>
 		{:else if collection.state === 'moderating'}
 			<form method="POST" action="?/reopen">
-				<Button variant="plain" type="submit">Let people write again</Button>
+				<Button variant="plain" type="submit">{m.organizer_review_let_people_write_again()}</Button>
 			</form>
 		{/if}
 	{/if}

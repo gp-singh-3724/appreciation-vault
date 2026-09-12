@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	import type { ActionData, PageData } from './$types';
 	import Screen from '$lib/components/organizer/Screen.svelte';
 	import Card from '$lib/components/organizer/Card.svelte';
@@ -62,14 +63,14 @@
 </script>
 
 <svelte:head>
-	<title>Start a collection · Appreciation Vault</title>
+	<title>{m.organizer_new_start_a_collection_appreciation_vault()}</title>
 </svelte:head>
 
 <Screen
 	back={{ href: '/o', label: 'Back' }}
-	eyebrow="A new collection"
-	title="Who is it for?"
-	lede="Everything the people you ask will see comes from this. Their name is used in every prompt, so put it the way you would say it out loud."
+	eyebrow={m.organizer_new_eyebrow_a_new_collection()}
+	title={m.organizer_new_title_who_is_it_for()}
+	lede={m.organizer_new_lede_everything_the_people_you_ask()}
 >
 	<form method="POST" class="form">
 		<!--
@@ -83,13 +84,11 @@
 		-->
 		{#if data.pastRecipients.length > 0}
 			<Card>
-				<h2>Who is this one for?</h2>
+				<h2>{m.organizer_new_who_is_this_one_for()}</h2>
 				<p class="lede">
-					You have collected for people here before. Choosing one of them means everything
-					written this time joins what they already have, rather than starting again
-					somewhere separate.
+					{m.organizer_new_you_have_collected_for_people()}
 				</p>
-				<div class="people" role="radiogroup" aria-label="Who this collection is for">
+				<div class="people" role="radiogroup" aria-label={m.organizer_new_label_who_this_collection_is_for()}>
 					{#each data.pastRecipients as person (person.personId)}
 						<label class="person" class:picked={recipientPersonId === person.personId}>
 							<input
@@ -118,8 +117,8 @@
 							onchange={() => choose('')}
 						/>
 						<span>
-							Somebody else
-							<span class="sub">Someone you have not collected for here before.</span>
+							{m.organizer_new_somebody_else()}
+							<span class="sub">{m.organizer_new_someone_you_have_not_collected()}</span>
 						</span>
 					</label>
 				</div>
@@ -145,8 +144,7 @@
 
 				{#if problem === 'no_such_recipient'}
 					<Note tone="marked">
-						That person is not on your list any more, so nothing was created. Pick somebody
-						from the list above, or start one for somebody else.
+						{m.organizer_new_that_person_is_not_on()}
 					</Note>
 				{/if}
 			</Card>
@@ -162,16 +160,16 @@
 				-->
 				<Field
 					id="recipientNameFixed"
-					label="Their name"
-					hint="Their name here already. Every prompt is written around it, exactly as it was last time."
+					label={m.organizer_new_their_name()}
+					hint={m.organizer_new_hint_their_name_here_already_every()}
 				>
 					<input id="recipientNameFixed" type="text" value={chosen.displayName} disabled />
 				</Field>
 			{:else}
 				<Field
 					id="recipientName"
-					label="Their name"
-					hint="Exactly as their friends say it. Every prompt is written around this name rather than around “them”."
+					label={m.organizer_new_their_name()}
+					hint={m.organizer_new_hint_exactly_as_their_friends_say()}
 					problem={problem === 'name'
 						? 'A name is needed, and it has to be shorter than that.'
 						: undefined}
@@ -191,19 +189,19 @@
 
 			<Field
 				id="occasion"
-				label="The occasion"
-				hint="Birthdays for now. The reveal is choreographed differently for other occasions, and those come later."
+				label={m.organizer_new_label_the_occasion()}
+				hint={m.organizer_new_hint_birthdays_for_now_the_reveal()}
 			>
 				<select id="occasion" name="occasion">
-					<option value="birthday">A birthday</option>
+					<option value="birthday">{m.organizer_new_a_birthday()}</option>
 				</select>
 			</Field>
 
 			{#if !chosen}
 				<Field
 					id="photo"
-					label="Their photo"
-					hint="Not yet. Photo storage is not connected in this build, so this would go nowhere. It is here so you can see where it will live; you will be able to add one later without redoing anything."
+					label={m.organizer_new_label_their_photo()}
+					hint={m.organizer_new_hint_not_yet_photo_storage_is()}
 				>
 					<input id="photo" name="photo" type="file" accept="image/*" disabled />
 				</Field>

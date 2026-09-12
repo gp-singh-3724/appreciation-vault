@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	/**
 	 * Who the organizer asked — the other half of "see who has written, nudge
 	 * who has not" (STRATEGY.md §4).
@@ -125,9 +126,8 @@
 				<li class:written={hasWritten(name)}>
 					<span class="name">{name}</span>
 					<span class="state">{hasWritten(name) ? 'has written' : 'not yet'}</span>
-					<button type="button" onclick={() => remove(name)} aria-label="Remove {name}">
-						Remove
-					</button>
+					<button type="button" onclick={() => remove(name)} aria-label={m.organizer_roster_remove_label({ name: name })}>
+						{m.organizer_roster_remove()}			</button>
 				</li>
 			{/each}
 		</ul>
@@ -135,12 +135,12 @@
 		{#if outstanding.length > 0}
 			<p class="summary">{stillToWriteSentence(outstanding)}</p>
 		{:else}
-			<p class="summary">Everyone on your list has written.</p>
+			<p class="summary">{m.organizer_roster_everyone_on_your_list_has()}</p>
 		{/if}
 	{/if}
 
 	<form onsubmit={add}>
-		<label for="roster-name">Add someone you asked</label>
+		<label for="roster-name">{m.organizer_roster_add_someone_you_asked()}</label>
 		<div class="add">
 			<!--
 				Not "a first name is enough" any more: the match against who has written
@@ -151,15 +151,14 @@
 				type="text"
 				bind:value={draft}
 				autocomplete="off"
-				placeholder="However they will write their name"
+				placeholder={m.organizer_roster_placeholder_however_they_will_write_their()}
 			/>
 			<button type="submit">Add</button>
 		</div>
 	</form>
 
 	<p class="caveat">
-		This list is only on this device — it is your own note to yourself, and nobody else ever sees
-		it.
+		{m.organizer_roster_this_list_is_only_on()}
 	</p>
 </div>
 

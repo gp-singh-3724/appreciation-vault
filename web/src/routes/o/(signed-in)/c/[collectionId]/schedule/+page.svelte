@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	import type { ActionData, PageData } from './$types';
 	import Screen from '$lib/components/organizer/Screen.svelte';
 	import Card from '$lib/components/organizer/Card.svelte';
@@ -15,12 +16,12 @@
 </script>
 
 <svelte:head>
-	<title>Set the day · Appreciation Vault</title>
+	<title>{m.organizer_schedule_set_the_day_appreciation_vault()}</title>
 </svelte:head>
 
 <Screen
 	back={{ href: `/o/c/${collection.id}`, label: `Back to ${collection.recipientName}` }}
-	eyebrow="The day itself"
+	eyebrow={m.organizer_schedule_eyebrow_the_day_itself()}
 	title={locked ? 'It is set' : 'Set the day'}
 	lede={revealSentence(
 		collection.revealLocalDate,
@@ -51,16 +52,14 @@
 				entry rather than a reminder to remember.
 			-->
 			<Note>
-				This is booked. The messages unlock on their own at that moment, whether or not anyone
-				is awake or online.
+				{m.organizer_schedule_this_is_booked_the_messages()}
 			</Note>
 			<Note>
 				One thing is still yours: {collection.recipientName} is told nothing by us. You send them
 				the link, and nothing reaches them until you do.
 			</Note>
 			<Note tone="quiet">
-				Put it in your own calendar and it will find you — it reminds you the day before and
-				again at the moment, and it names nobody, in case they see your screen.
+				{m.organizer_schedule_put_it_in_your_own()}
 			</Note>
 			<!--
 				An endpoint, not a page: the response carries
@@ -71,7 +70,7 @@
 				cloud would be a different thing entirely.
 			-->
 			<Button variant="quiet" href="/o/c/{collection.id}/reveal.ics">
-				Add it to your calendar
+				{m.organizer_schedule_add_it_to_your_calendar()}
 			</Button>
 			{#if form?.problem === 'already_booked'}
 				<!--
@@ -79,13 +78,12 @@
 					saying so is kinder than a silent no-op: the day above is the day.
 				-->
 				<Note tone="marked">
-					The day was already booked, so nothing was changed. What is written above is what
-					happens.
+					{m.organizer_schedule_the_day_was_already_booked()}
 				</Note>
 			{/if}
 		{:else}
 			<form method="POST" action="?/intent" class="intent">
-				<Field id="revealLocalDate" label="The day">
+				<Field id="revealLocalDate" label={m.organizer_schedule_label_the_day()}>
 					<input
 						id="revealLocalDate"
 						name="revealLocalDate"
@@ -94,7 +92,7 @@
 						value={collection.revealLocalDate}
 					/>
 				</Field>
-				<Field id="revealLocalTime" label="The time, where they are">
+				<Field id="revealLocalTime" label={m.organizer_schedule_label_the_time_where_they_are()}>
 					<input
 						id="revealLocalTime"
 						name="revealLocalTime"
@@ -105,8 +103,8 @@
 				</Field>
 				<Field
 					id="revealTimezone"
-					label="Where they are"
-					hint="Their clock decides, not yours. This is what makes the day right when either of you travels."
+					label={m.organizer_schedule_label_where_they_are()}
+					hint={m.organizer_schedule_hint_their_clock_decides_not_yours()}
 				>
 					<select id="revealTimezone" name="revealTimezone" required value={collection.revealTimezone}>
 						{#each data.timezones as zone (zone)}
@@ -114,13 +112,13 @@
 						{/each}
 					</select>
 				</Field>
-				<Button variant="quiet" type="submit">Save the day and time</Button>
+				<Button variant="quiet" type="submit">{m.organizer_schedule_save_the_day_and_time()}</Button>
 			</form>
 
 			{#if form?.intentSaved}
 				<Note tone="quiet">Saved.</Note>
 			{:else if form?.problem === 'intent'}
-				<Note tone="marked">A day, a time and a place are all needed.</Note>
+				<Note tone="marked">{m.organizer_schedule_a_day_a_time_and()}</Note>
 			{/if}
 		{/if}
 	</Card>
@@ -130,7 +128,7 @@
 		books the day, and from then on the reveal is the clock's (TECH.md §7.1).
 	-->
 	<Card>
-		<h2>Booking it</h2>
+		<h2>{m.organizer_schedule_booking_it()}</h2>
 
 		{#if stage === 'revealed'}
 			<Note>
@@ -145,8 +143,7 @@
 			{/if}
 		{:else if stage === 'scheduled'}
 			<Note>
-				Booked. The unlocking is out of everyone's hands now, including yours — it happens on the
-				day even if you never open this again.
+				{m.organizer_schedule_booked_the_unlocking_is_out()}
 			</Note>
 			{#if data.pendingCount > 0}
 				<!--
@@ -163,28 +160,27 @@
 				</Note>
 			{/if}
 		{:else if stage === 'not_yet'}
-			<Note>Nothing has been kept yet, so there is nothing to send.</Note>
+			<Note>{m.organizer_schedule_nothing_has_been_kept_yet()}</Note>
 			<Note tone="quiet">
-				Read what has come in first — you book the day once you know there is something worth
-				booking it for.
+				{m.organizer_schedule_read_what_has_come_in()}
 			</Note>
-			<Button variant="quiet" href="/o/c/{collection.id}/review" wide>Read what came in</Button>
+			<Button variant="quiet" href="/o/c/{collection.id}/review" wide>{m.organizer_schedule_read_what_came_in()}</Button>
 		{:else if stage === 'ready'}
 			<Note>
 				Booking puts the unlocking on a clock rather than on you. Sending {collection.recipientName}
 				the link stays with you, and you can take a calendar reminder for it when you book.
 			</Note>
 			<form method="POST" action="?/schedule">
-				<Button variant="primary" type="submit" wide>Book the reveal</Button>
+				<Button variant="primary" type="submit" wide>{m.organizer_schedule_book_the_reveal()}</Button>
 			</form>
 		{/if}
 
 		{#if form?.problem === 'moment_passed'}
 			<Note tone="marked">
-				That day and time have already gone by. Choose a later one above and try again.
+				{m.organizer_schedule_that_day_and_time_have()}
 			</Note>
 		{:else if form?.problem === 'gone' || form?.problem === 'refused'}
-			<Note tone="marked">That did not go through. Try it again.</Note>
+			<Note tone="marked">{m.organizer_schedule_that_did_not_go_through()}</Note>
 		{/if}
 	</Card>
 

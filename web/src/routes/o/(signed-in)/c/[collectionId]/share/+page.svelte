@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	import { page } from '$app/state';
 	import type { ActionData, PageData } from './$types';
 	import Screen from '$lib/components/organizer/Screen.svelte';
@@ -22,14 +23,14 @@
 </script>
 
 <svelte:head>
-	<title>The link · Appreciation Vault</title>
+	<title>{m.organizer_share_page_title()}</title>
 </svelte:head>
 
 <Screen
-	back={{ href: `/o/c/${collection.id}`, label: `Back to ${collection.recipientName}` }}
-	eyebrow="Share it"
-	title="One link, however you already talk to people"
-	lede="Whoever opens it can write something for {collection.recipientName} in about two minutes. They never sign in and they never make an account."
+	back={{ href: `/o/c/${collection.id}`, label: m.organizer_share_back({ name: collection.recipientName }) }}
+	eyebrow={m.organizer_share_eyebrow()}
+	title={m.organizer_share_title()}
+	lede={m.organizer_share_lede({ name: collection.recipientName })}
 >
 	{#if url}
 		<Card>
@@ -39,60 +40,58 @@
 			<ShareLink
 				{url}
 				shareHref={whatsappHref(collection.recipientName, url, collection.occasion)}
-				shareLabel="Send it on WhatsApp"
+				shareLabel={m.organizer_share_whatsapp()}
 				shareText={invitationText(collection.recipientName, collection.occasion, url)}
 			/>
 		</Card>
 
 		<Note tone="marked">
-			Keep this somewhere. It is shown once and cannot be shown again — only a fingerprint of it
-			is kept, so nobody, including us, can read it back to you. If it goes missing you can make
-			a new one.
+			{m.organizer_share_keep_note()}
 		</Note>
 	{:else if data.fresh}
 		<Card>
 			<Note>
-				{collection.recipientName}'s collection is ready. It needs a link before anyone can write.
+				{m.organizer_share_ready({ name: collection.recipientName })}
 			</Note>
 			<form method="POST" action="?/mint">
-				<Button variant="primary" type="submit" wide>Make the link</Button>
+				<Button variant="primary" type="submit" wide>{m.organizer_share_make()}</Button>
 			</form>
 		</Card>
 	{:else if live.length > 0}
 		<Card>
 			<Note>
-				There is a link out there already, made on
-				{formatInstantIn(live[0].createdAt, collection.recipientTimezone)}. It still works, and it
-				cannot be shown again.
+				{m.organizer_share_exists({
+					date: formatInstantIn(live[0].createdAt, collection.recipientTimezone)
+				})}
 			</Note>
 			<Note tone="quiet">
-				If you have lost it, make another. The old one keeps working until you stop it.
+				{m.organizer_share_lost()}
 			</Note>
 			<form method="POST" action="?/mint">
-				<Button variant="quiet" type="submit" wide>Make another link</Button>
+				<Button variant="quiet" type="submit" wide>{m.organizer_share_make_another()}</Button>
 			</form>
 			<form method="POST" action="?/revoke" class="revoke">
 				<input type="hidden" name="linkId" value={live[0].id} />
-				<Button variant="plain" type="submit">Stop the old link working</Button>
+				<Button variant="plain" type="submit">{m.organizer_share_stop_old()}</Button>
 			</form>
 		</Card>
 	{:else}
 		<Card>
-			<Note>Nobody can write anything until there is a link.</Note>
+			<Note>{m.organizer_share_none_yet()}</Note>
 			<form method="POST" action="?/mint">
-				<Button variant="primary" type="submit" wide>Make the link</Button>
+				<Button variant="primary" type="submit" wide>{m.organizer_share_make()}</Button>
 			</form>
 		</Card>
 	{/if}
 
 	{#if form?.revoked}
 		<Note tone="quiet">
-			That link no longer opens. Anything already written stays exactly where it is.
+			{m.organizer_share_revoked()}
 		</Note>
 	{/if}
 
 	{#if form?.problem}
-		<Note tone="marked">That did not work. Try again in a moment.</Note>
+		<Note tone="marked">{m.organizer_share_problem()}</Note>
 	{/if}
 
 	<Note tone="quiet">

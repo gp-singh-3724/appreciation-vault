@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	import { messageScript } from '$lib/script';
 	/**
 	 * One contributed message, as the organizer reviews it.
@@ -119,8 +120,7 @@
 			<!-- Nothing to undo on a card nobody has ruled on — `auto_held` included. -->
 			{#if !isUndecided(message.moderationState)}
 				<button class="decision undo" type="submit" name="decision" value="pending">
-					Undecide
-				</button>
+					{m.organizer_card_undecide()}				</button>
 			{/if}
 		</form>
 	{:else}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	import { page } from '$app/state';
 	import type { ActionData, PageData } from './$types';
 	import Screen from '$lib/components/organizer/Screen.svelte';
@@ -16,14 +17,14 @@
 </script>
 
 <svelte:head>
-	<title>Who has written · Appreciation Vault</title>
+	<title>{m.organizer_progress_who_has_written_appreciation_vault()}</title>
 </svelte:head>
 
 <Screen
 	back={{ href: `/o/c/${collection.id}`, label: `Back to ${collection.recipientName}` }}
-	eyebrow="How it is going"
-	title="Who has written"
-	lede="Nothing here is a target. People write when something comes back to them, which is usually not the day you asked."
+	eyebrow={m.organizer_progress_eyebrow_how_it_is_going()}
+	title={m.organizer_progress_title_who_has_written()}
+	lede={m.organizer_progress_lede_nothing_here_is_a_target()}
 >
 	<Card>
 		<Note>{writtenSentence(collection.recipientName, data.authorNames, data.anonymousCount)}</Note>
@@ -35,45 +36,43 @@
 				instead of inventing "Anonymous".
 			-->
 			<Note tone="quiet">
-				Their names are not being shown to you here. What they wrote is, on the reading screen.
+				{m.organizer_progress_their_names_are_not_being()}
 			</Note>
 		{/if}
 	</Card>
 
 	<Card>
-		<h2>The people you asked</h2>
+		<h2>{m.organizer_progress_the_people_you_asked()}</h2>
 		<Roster collectionId={collection.id} writtenNames={data.authorNames} />
 	</Card>
 
 	<Card>
-		<h2>Ask again</h2>
+		<h2>{m.organizer_progress_ask_again()}</h2>
 		{#if nudgeUrl}
 			<Note tone="quiet">
-				A fresh link, and a short message you can send. The old link still works.
+				{m.organizer_progress_a_fresh_link_and_a()}
 			</Note>
 			<ShareLink
 				url={nudgeUrl}
 				shareHref={nudgeHref(collection.recipientName, nudgeUrl)}
-				shareLabel="Send the reminder on WhatsApp"
+				shareLabel={m.organizer_progress_shareLabel_send_the_reminder_on_whatsapp()}
 				shareText={nudgeText(collection.recipientName, nudgeUrl)}
 			/>
 		{:else}
 			<Note>
-				Most collections fill up on the second ask rather than the first. A reminder makes a new
-				link you can paste wherever the first one went.
+				{m.organizer_progress_most_collections_fill_up_on()}
 			</Note>
 			<form method="POST" action="?/nudge">
-				<Button variant="quiet" type="submit" wide>Make a reminder to send</Button>
+				<Button variant="quiet" type="submit" wide>{m.organizer_progress_make_a_reminder_to_send()}</Button>
 			</form>
 		{/if}
 		{#if form?.problem}
-			<Note tone="marked">That did not work. Try again in a moment.</Note>
+			<Note tone="marked">{m.organizer_progress_that_did_not_work_try()}</Note>
 		{/if}
 	</Card>
 
 	<Note tone="quiet">
-		Nobody is chased by this product. No reminder emails, no countdowns, nothing that arrives
-		unasked — anything that goes out, you send.
+		{m.organizer_progress_nobody_is_chased_by_this()}
 	</Note>
 </Screen>
 

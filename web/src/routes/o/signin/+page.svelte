@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	/**
 	 * Two people sign in here and they are not asking the same question.
 	 *
@@ -38,7 +39,7 @@
 </script>
 
 <svelte:head>
-	<title>Sign in · Appreciation Vault</title>
+	<title>{m.organizer_signin_sign_in_appreciation_vault()}</title>
 </svelte:head>
 
 <Screen
@@ -50,20 +51,20 @@
 >
 	{#if data.again}
 		<Note tone="marked">
-			We could not finish setting your account up last time. Signing in again will do it.
+			{m.organizer_signin_we_could_not_finish_setting()}
 		</Note>
 	{/if}
 
 	{#if data.sent}
 		<Note tone="marked">
-			If that address can receive mail, a link is on its way. Open it on this device.
+			{m.organizer_signin_if_that_address_can_receive()}
 		</Note>
 	{/if}
 
 	<Card>
 		{#if data.google}
 			<form method="POST" action="?/google">
-				<Button variant="primary" type="submit" wide>Continue with Google</Button>
+				<Button variant="primary" type="submit" wide>{m.organizer_signin_continue_with_google()}</Button>
 			</form>
 			<p class="or">or</p>
 		{/if}
@@ -71,8 +72,8 @@
 		<form method="POST" action="?/email" class="email">
 			<Field
 				id="email"
-				label="Your email"
-				hint="We send a link. There is no password to remember or lose."
+				label={m.organizer_signin_label_your_email()}
+				hint={m.organizer_signin_hint_we_send_a_link_there()}
 				{problem}
 			>
 				<input
@@ -86,7 +87,7 @@
 				/>
 			</Field>
 			<Button variant={data.google ? 'quiet' : 'primary'} type="submit" wide>
-				Send me a link
+				{m.organizer_signin_send_me_a_link()}
 			</Button>
 		</form>
 	</Card>
@@ -99,23 +100,17 @@
 			people never see; the second was not disclosed at all.
 		-->
 		<Note tone="quiet">
-			The person who organised this can see which address claimed the vault. That is on purpose
-			— they are the only one who can tell whether the link reached you or reached the wrong
-			person — and it is the one address this product ever shows to anybody.
+			{m.organizer_signin_the_person_who_organised_this()}
 		</Note>
 		<Note tone="quiet">
-			Signing in does not take the link back. Anyone still holding it can still read what has
-			already been revealed; what an account adds is a way in that does not depend on finding
-			that message again.
+			{m.organizer_signin_signing_in_does_not_take()}
 		</Note>
 		<Note tone="quiet">
-			And you never have to do this at all. The link keeps working either way — this is a second
-			way back to the same messages, not the way to them.
+			{m.organizer_signin_and_you_never_have_to()}
 		</Note>
 	{:else}
 		<Note tone="quiet">
-			Writing something for someone else needs no account at all — whoever sent you a link can
-			just open it.
+			{m.organizer_signin_writing_something_for_someone_else()}
 		</Note>
 	{/if}
 </Screen>
