@@ -39,5 +39,8 @@ supabase/.branches/
 .backups/
 .media/
 
-# Demo recording — a 5MB artifact regenerable from /tmp/av-video/drive*.sh
+# Demo recordings — regenerable artifacts, not sources.
+#   appreciation-vault-tour.mp4  <- tools/demo/drive.sh + drive2.sh (the Android vault)
+#   contributor-flow.mp4         <- tools/demo/run-web-demo.sh     (the contributor flow)
 appreciation-vault-tour.mp4
+contributor-flow.mp4
