@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messageScript } from '$lib/script';
 	/**
 	 * One message, as an object with edges and weight.
 	 *
@@ -39,18 +40,14 @@
 	 * through to a system font mid-message; that is the exact failure §4.1 calls
 	 * out, and it destroys the tactile illusion in the one place it matters.
 	 */
-	const DEVANAGARI = new Set(['hi', 'mr', 'ne', 'sa', 'kok', 'doi', 'mai', 'brx']);
-
-	function isDevanagari(lang: string): boolean {
-		return DEVANAGARI.has(lang.split('-')[0] ?? '');
-	}
-
-	let indic = $derived(isDevanagari(message.bodyLang));
+	let script = $derived(messageScript(message.bodyLang));
 </script>
 
 <article
 	class="card"
-	class:indic
+	class:indic={script === 'indic'}
+	class:gurmukhi={script === 'gurmukhi'}
+	class:tamil={script === 'tamil'}
 	{style}
 	lang={message.bodyLang}
 	aria-current={current ? 'true' : undefined}
@@ -150,6 +147,28 @@
 		line-height: var(--av-type-message-indic-line-height);
 		font-weight: var(--av-type-message-indic-weight);
 		letter-spacing: var(--av-type-message-indic-tracking);
+	}
+
+	.gurmukhi .message {
+		font-family: var(--av-type-message-gurmukhi-family);
+		font-size: var(--av-type-message-gurmukhi-size);
+		line-height: var(--av-type-message-gurmukhi-line-height);
+		font-weight: var(--av-type-message-gurmukhi-weight);
+		letter-spacing: var(--av-type-message-gurmukhi-tracking);
+	}
+
+	/*
+	 * Tamil's line-height is the one that is load-bearing rather than fine-tuning:
+	 * `styles/fonts.css` measures U+0B86 descending to -443 against the -390 the
+	 * shared vertical box allows, so Tamil set below about 1.53 draws into the
+	 * leading and clips. The token is 1.78.
+	 */
+	.tamil .message {
+		font-family: var(--av-type-message-tamil-family);
+		font-size: var(--av-type-message-tamil-size);
+		line-height: var(--av-type-message-tamil-line-height);
+		font-weight: var(--av-type-message-tamil-weight);
+		letter-spacing: var(--av-type-message-tamil-tracking);
 	}
 
 	.attribution {

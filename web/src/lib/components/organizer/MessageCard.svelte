@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messageScript } from '$lib/script';
 	/**
 	 * One contributed message, as the organizer reviews it.
 	 *
@@ -50,7 +51,7 @@
 	let { message, recipientName, recipientTimezone, decidable }: Props = $props();
 
 	const labels = $derived(promptFieldLabels(message.promptId, recipientName));
-	const indic = $derived(/^(hi|mr|ne|sa)\b/.test(message.bodyLang));
+	const script = $derived(messageScript(message.bodyLang));
 
 	const standing = $derived(
 		message.moderationState === 'approved'
@@ -64,7 +65,12 @@
 <Card>
 	<p class="anchor">{promptTitle(message.promptId, recipientName)}</p>
 
-	<div class="body" class:indic>
+	<div
+		class="body"
+		class:indic={script === 'indic'}
+		class:gurmukhi={script === 'gurmukhi'}
+		class:tamil={script === 'tamil'}
+	>
 		<p class="label">{labels.whatHappened}</p>
 		<p class="text">{message.whatHappened}</p>
 
@@ -168,6 +174,19 @@
 		font-family: var(--av-type-message-indic-family);
 		font-size: var(--av-type-message-indic-size);
 		line-height: var(--av-type-message-indic-line-height);
+	}
+
+	.gurmukhi .text {
+		font-family: var(--av-type-message-gurmukhi-family);
+		font-size: var(--av-type-message-gurmukhi-size);
+		line-height: var(--av-type-message-gurmukhi-line-height);
+	}
+
+	/* Tamil below ~1.53 clips — see the note in reveal/MessageCard.svelte. */
+	.tamil .text {
+		font-family: var(--av-type-message-tamil-family);
+		font-size: var(--av-type-message-tamil-size);
+		line-height: var(--av-type-message-tamil-line-height);
 	}
 
 	.attr {
