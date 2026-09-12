@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	/**
 	 * The read-only web vault. design/Reader.dc.html is the artboard.
 	 *
@@ -34,7 +35,7 @@
 	import { planForIntensity, prefersReducedMotion } from '$lib/motion';
 	import CardStack from './CardStack.svelte';
 	import StackEdges from './StackEdges.svelte';
-	import { t } from './copy';
+	
 	import type { VaultPayload } from './types';
 
 	interface Props {
@@ -115,7 +116,7 @@
 	<div
 		class="stage"
 		role="group"
-		aria-label={t('vault_reader_label')}
+		aria-label={m.vault_reader_label()}
 		aria-live="polite"
 		onpointerdown={onPointerDown}
 		onpointerup={onPointerUp}
@@ -138,7 +139,7 @@
 				type="button"
 				onclick={() => go(-1)}
 				disabled={!hasPrevious}
-				aria-label={t('vault_previous')}
+				aria-label={m.vault_previous()}
 			>
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
 			</button>
@@ -150,13 +151,13 @@
 				type="button"
 				onclick={() => go(1)}
 				disabled={!hasNext}
-				aria-label={t('vault_next')}
+				aria-label={m.vault_next()}
 			>
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
 			</button>
 		</div>
 
-		<p class="intro">{t('vault_intro')}</p>
+		<p class="intro">{m.vault_intro()}</p>
 	</footer>
 </div>
 

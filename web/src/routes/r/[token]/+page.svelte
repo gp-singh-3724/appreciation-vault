@@ -9,7 +9,7 @@
 	import { page } from '$app/state';
 	import Reveal from '$lib/components/reveal/Reveal.svelte';
 	import type { RevealPayload } from '$lib/components/reveal/types';
-	import { t } from '$lib/components/reveal/copy';
+	
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 
@@ -101,7 +101,7 @@
 		The ceremony is choreography, so without scripting there is no ceremony.
 		Say so plainly rather than showing a stack that cannot be opened.
 	-->
-	<p class="noscript">{t('reveal_noscript')}</p>
+	<p class="noscript">{m.reveal_noscript()}</p>
 </noscript>
 
 <style>

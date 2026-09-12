@@ -1,14 +1,28 @@
 /**
  * The words the reveal and the web vault say.
  *
- * ── WHY THIS IS NOT IN `messages/*.json` (yet) ──
- * The paraglide catalogue is a single shared file per locale and this milestone
- * has several people writing at once; these strings live beside the components
- * that own them so two concurrent edits cannot collide in one JSON file. The
- * keys below are named exactly as they should be when they are lifted into
- * `messages/en.json` and `messages/hi.json` — that move is mechanical and
- * changes no behaviour. Locale resolution already goes through paraglide's
- * runtime, so there is no second locale mechanism here.
+ * ── THE PLAIN STRINGS MOVED TO `messages/*.json` ──
+ * They were here because the catalogue is one shared file per locale and the
+ * milestone that wrote them had several people editing at once. That reason
+ * expired; the move was mechanical and changed no behaviour.
+ *
+ * What is LEFT here is the part a catalogue cannot hold: sentences this module
+ * composes from pieces — a list of names, a count spelled as a word, a
+ * conjunction — where the word order and the agreement differ per language.
+ *
+ * ── THE TWO-LOCALE CEILING THAT REMAINS, AND WHERE IT IS ──
+ * `locale()` below answers 'hi' or 'en' and nothing else, so a third language
+ * added to `settings.json` renders THIS FILE in English while the rest of the
+ * product speaks the new language — silently, which is the failure
+ * `messages-parity.test.mts` exists to stop for plain copy and cannot see here.
+ *
+ * It is one site rather than twenty-six, which is the point of the move. The
+ * fix when a third language lands is to template the frames instead of
+ * branching on the language: a message taking `{list}` and `{count}` puts the
+ * word order inside the translation, where it belongs, rather than inside an
+ * `if`. Plurals are the part that will not template cleanly — English needs
+ * other/others, and Arabic needs six forms — so that is the piece to design
+ * rather than port. GLOBAL.md §2.
  *
  * ── THE TWO RULES THESE STRINGS OBEY ──
  *
@@ -30,6 +44,7 @@
  */
 
 import { getLocale } from '$lib/paraglide/runtime';
+import { m } from '$lib/paraglide/messages.js';
 
 type Locale = 'en' | 'hi';
 
@@ -132,73 +147,6 @@ export function sealedLine(names: readonly string[], otherCount: number): string
 	return `${list} and ${tail} wrote something for you.`;
 }
 
-const STRINGS = {
-	en: {
-		reveal_open: 'Open',
-		reveal_advance: 'Show the next message',
-		reveal_settled_title: 'These are yours now.',
-		reveal_settled_body: 'They will be here whenever you want them.',
-		reveal_settled_vault: 'Open your vault',
-		/*
-		 * The one way out of the web and into the app. Phrased as a place to go,
-		 * like the vault link above it — never as a task, never with a badge.
-		 */
-		reveal_settled_keep: 'Keep these in the app',
-		reveal_sound: 'Sound',
-		reveal_sound_on: 'on',
-		reveal_sound_off: 'off',
-		reveal_stack_label: 'The messages still to read',
-		reveal_reading_label: 'A message',
-		reveal_noscript:
-			'This page needs JavaScript to open. Nothing has been lost — the messages are still here.',
-		vault_previous: 'Previous message',
-		vault_next: 'Next message',
-		vault_reader_label: 'Your messages, one at a time',
-		vault_intro: 'One at a time. They are not going anywhere.',
-		/*
-		 * A real link the server could not render completely — a key that would
-		 * not open, the database unreachable. Distinct from "not valid" on
-		 * purpose: someone told their link is invalid on their birthday has no
-		 * reason to try again in five minutes. Nothing is lost; say so.
-		 */
-		link_not_right_now:
-			'This cannot be opened right now. Nothing has been lost — give it a few minutes and try the link again.',
-		link_too_many:
-			'This link has been opened a lot in the last few minutes. Wait a little and try again.'
-	},
-	hi: {
-		reveal_open: 'खोलिए',
-		reveal_advance: 'अगला संदेश दिखाइए',
-		reveal_settled_title: 'ये अब आपके हैं।',
-		reveal_settled_body: 'जब भी मन हो, ये यहीं मिलेंगे।',
-		reveal_settled_vault: 'अपना वॉल्ट खोलिए',
-		// "इन्हें … रखिए" — इन्हें is the messages, so nothing agrees with the reader (§6.1).
-		reveal_settled_keep: 'इन्हें ऐप में रखिए',
-		reveal_sound: 'आवाज़',
-		reveal_sound_on: 'चालू',
-		reveal_sound_off: 'बंद',
-		reveal_stack_label: 'अभी और संदेश बाक़ी हैं',
-		reveal_reading_label: 'एक संदेश',
-		// "कुछ भी खोया नहीं" — खोया agrees with कुछ, not with a person (§6.1).
-		reveal_noscript:
-			'यह पन्ना खोलने के लिए JavaScript चाहिए। कुछ भी खोया नहीं है — संदेश यहीं हैं।',
-		vault_previous: 'पिछला संदेश',
-		vault_next: 'अगला संदेश',
-		vault_reader_label: 'आपके संदेश, एक-एक करके',
-		vault_intro: 'एक बार में एक। ये कहीं नहीं जा रहे।',
-		// "कुछ भी खोया नहीं" — खोया agrees with कुछ, not with a person (§6.1).
-		link_not_right_now:
-			'यह अभी नहीं खुल पा रहा। कुछ भी खोया नहीं है — कुछ मिनट रुककर लिंक फिर से खोलिए।',
-		link_too_many: 'यह लिंक पिछले कुछ मिनटों में बहुत बार खोला गया है। थोड़ा रुककर फिर कोशिश कीजिए।'
-	}
-} as const satisfies Record<Locale, Record<string, string>>;
-
-export type CopyKey = keyof (typeof STRINGS)['en'];
-
-export function t(key: CopyKey): string {
-	return STRINGS[locale()][key];
-}
-
 /**
  * The attribution rule on every card. design/Main.dc.html renders the em-dashes
  * as part of the attribution, not as a decorative divider.
@@ -212,5 +160,5 @@ export function attribution(name: string): string {
  * DESIGN.md §1.2 wants nothing drawing attention to the container.
  */
 export function soundLabel(enabled: boolean): string {
-	return `${t('reveal_sound')} · ${enabled ? t('reveal_sound_on') : t('reveal_sound_off')}`;
+	return `${m.reveal_sound()} · ${enabled ? m.reveal_sound_on() : m.reveal_sound_off()}`;
 }

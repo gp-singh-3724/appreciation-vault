@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	/**
 	 * Who to call, beneath the card in the web vault.
 	 *
@@ -55,7 +56,7 @@
 		regionForTimeZone,
 		type CrisisRegionId
 	} from './region';
-	import { crisisRowLine, emergencySentence, regionLabel, t } from './copy';
+	import { crisisRowLine, emergencySentence, regionLabel } from './copy';
 
 	/**
 	 * SSR renders the worldwide list, and the browser resolves the real region on mount.
@@ -101,12 +102,12 @@
 </script>
 
 <section class="crisis" aria-labelledby="crisis-title">
-	<h2 class="title" id="crisis-title">{t('crisis_title')}</h2>
+	<h2 class="title" id="crisis-title">{m.crisis_title()}</h2>
 
 	<!-- The two sentences. Rule 3 of CrisisCopy: the second one is what stops people ruling
 	     themselves out, and it is not an optional flourish. -->
-	<p class="line">{t('crisis_intro')}</p>
-	<p class="line">{t('crisis_reassurance')}</p>
+	<p class="line">{m.crisis_intro()}</p>
+	<p class="line">{m.crisis_reassurance()}</p>
 
 	<ul class="rows">
 		{#each listing.resources as resource (resource.id)}
@@ -132,7 +133,7 @@
 	     they are in. -->
 	{#if resolved}
 		<p class="elsewhere">
-			<label for="crisis-region">{t('crisis_elsewhere')}</label>
+			<label for="crisis-region">{m.crisis_elsewhere()}</label>
 			<select id="crisis-region" bind:value={region} onchange={choose}>
 				{#each CRISIS_REGION_IDS as id (id)}
 					<option value={id}>{regionLabel(id)}</option>

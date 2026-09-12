@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	/**
 	 * The end of the ceremony. design/Main.dc.html:
 	 *   "These are yours now."
@@ -36,7 +37,7 @@
 	 * So: where these already are, then what an account would add. Both still
 	 * render; only the weight moved.
 	 */
-	import { t } from './copy';
+	
 
 	interface Props {
 		/** Where the vault lives, if this reader has a link to one. */
@@ -49,13 +50,13 @@
 </script>
 
 <div class="settled">
-	<p class="title">{t('reveal_settled_title')}</p>
-	<p class="body">{t('reveal_settled_body')}</p>
+	<p class="title">{m.reveal_settled_title()}</p>
+	<p class="body">{m.reveal_settled_body()}</p>
 	{#if vaultPath}
-		<a class="vault" href={vaultPath}>{t('reveal_settled_vault')}</a>
+		<a class="vault" href={vaultPath}>{m.reveal_settled_vault()}</a>
 	{/if}
 	{#if claimPath}
-		<a class="vault quiet" href={claimPath}>{t('reveal_settled_keep')}</a>
+		<a class="vault quiet" href={claimPath}>{m.reveal_settled_keep()}</a>
 	{/if}
 </div>
 

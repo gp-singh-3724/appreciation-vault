@@ -13,7 +13,28 @@
  * The region labels below are the only strings invented here, because Android has no region
  * chooser UI to borrow them from.
  *
- * ── WHY THIS IS NOT IN `messages/*.json` (yet) ──
+ * ── THE PLAIN STRINGS MOVED TO `messages/*.json` ──
+ * They were here because the catalogue is one shared file per locale and the
+ * milestone that wrote them had several people editing at once. That reason
+ * expired; the move was mechanical and changed no behaviour.
+ *
+ * What is LEFT here is the part a catalogue cannot hold: sentences this module
+ * composes from pieces — a list of names, a count spelled as a word, a
+ * conjunction — where the word order and the agreement differ per language.
+ *
+ * ── THE TWO-LOCALE CEILING THAT REMAINS, AND WHERE IT IS ──
+ * `locale()` below answers 'hi' or 'en' and nothing else, so a third language
+ * added to `settings.json` renders THIS FILE in English while the rest of the
+ * product speaks the new language — silently, which is the failure
+ * `messages-parity.test.mts` exists to stop for plain copy and cannot see here.
+ *
+ * It is one site rather than twenty-six, which is the point of the move. The
+ * fix when a third language lands is to template the frames instead of
+ * branching on the language: a message taking `{list}` and `{count}` puts the
+ * word order inside the translation, where it belongs, rather than inside an
+ * `if`. Plurals are the part that will not template cleanly — English needs
+ * other/others, and Arabic needs six forms — so that is the piece to design
+ * rather than port. GLOBAL.md §2.
  *
  * Exactly as `$lib/components/reveal/copy.ts` says for the reveal's strings: the paraglide
  * catalogue is one shared file per locale, several people are writing at once, and these live
@@ -41,6 +62,7 @@
  */
 
 import { getLocale } from '$lib/paraglide/runtime';
+import { m } from '$lib/paraglide/messages.js';
 import { reachFor, type CrisisRegionId, type CrisisResource } from './region';
 
 type Locale = 'en' | 'hi';
@@ -49,54 +71,16 @@ function locale(): Locale {
 	return getLocale() === 'hi' ? 'hi' : 'en';
 }
 
-const STRINGS = {
-	en: {
-		crisis_title: 'Who to call',
-		crisis_intro: 'These are free, confidential, and answered by people.',
-		crisis_reassurance:
-			'You do not have to be in crisis to call one. Most of the people who ring are having an ordinary bad night.',
-		/** Completed with the region's number: "…call 112." Never a row, never first. */
-		crisis_emergency_lead: 'If someone is in danger right now, call',
-		/** On the chooser. A question, not an instruction, and it names no place. */
-		crisis_elsewhere: 'Somewhere else?',
-		/**
-		 * The verb a row opens with: "Call 988 · Day and night" (see [crisisRowLine]). Visible,
-		 * not hidden — the reach string beside it is the only copy of the number a reader on a
-		 * desktop, where `tel:` does nothing, has.
-		 */
-		crisis_action_call: 'Call',
-		crisis_action_text: 'Text',
-		crisis_action_open: 'Open'
-	},
-	hi: {
-		crisis_title: 'किसे फ़ोन करें',
-		crisis_intro: 'ये सब मुफ़्त हैं, बात गोपनीय रहती है, और फ़ोन कोई इंसान ही उठाता है।',
-		crisis_reassurance:
-			'फ़ोन करने के लिए हालत का बहुत बुरा होना ज़रूरी नहीं है। ज़्यादातर लोग बस एक ख़राब दिन के बाद फ़ोन करते हैं।',
-		crisis_emergency_lead: 'अगर अभी किसी की जान ख़तरे में है, तो फ़ोन करें',
-		crisis_elsewhere: 'कहीं और हैं?',
-		crisis_action_call: 'फ़ोन करें',
-		crisis_action_text: 'संदेश भेजें',
-		crisis_action_open: 'खोलें'
-	}
-} as const satisfies Record<Locale, Record<string, string>>;
-
-export type CrisisCopyKey = keyof (typeof STRINGS)['en'];
-
-export function t(key: CrisisCopyKey): string {
-	return STRINGS[locale()][key];
-}
-
 /** "If someone is in danger right now, call 112." One sentence, closing, never a row. */
 export function emergencySentence(number: string): string {
-	return `${t('crisis_emergency_lead')} ${number}.`;
+	return `${m.crisis_emergency_lead()} ${number}.`;
 }
 
 /** The verb a row opens with. Three kinds of contact, three words, nothing else. */
 function actionLabel(kind: CrisisResource['contact']['kind']): string {
-	if (kind === 'phone') return t('crisis_action_call');
-	if (kind === 'sms') return t('crisis_action_text');
-	return t('crisis_action_open');
+	if (kind === 'phone') return m.crisis_action_call();
+	if (kind === 'sms') return m.crisis_action_text();
+	return m.crisis_action_open();
 }
 
 /**

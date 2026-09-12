@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages.js';
 	/**
 	 * The reveal ceremony. design/Main.dc.html is the visual and motion spec;
 	 * DESIGN.md §7 is the written one.
@@ -34,7 +35,7 @@
 	import SealedPile from './SealedPile.svelte';
 	import Settled from './Settled.svelte';
 	import StackEdges from './StackEdges.svelte';
-	import { sealedLine, soundLabel, t } from './copy';
+	import { sealedLine, soundLabel } from './copy';
 	import type { RevealPayload } from './types';
 
 	interface Props {
@@ -225,7 +226,7 @@
 				onpointerup={onPointerUp}
 				onpointercancel={() => (swipeFrom = null)}
 			>
-				<span class="visually-hidden">{t('reveal_advance')}</span>
+				<span class="visually-hidden">{m.reveal_advance()}</span>
 			</button>
 		{/if}
 	</div>
@@ -236,7 +237,7 @@
 				{sealedLine(payload.namedContributors, payload.otherContributorCount)}
 			</p>
 			<button class="open" type="button" onclick={() => ceremony?.open()}>
-				{t('reveal_open')}
+				{m.reveal_open()}
 			</button>
 			{#if plan?.soundOffered}
 				<!-- Off by default, always. A reveal may be opened on a train (§7). -->
