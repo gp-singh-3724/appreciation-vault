@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { page } from '$app/state';
-	import LocaleSwitch from '$lib/components/contribute/LocaleSwitch.svelte';
+	import LocaleSwitch from '$lib/components/locale/LocaleSwitch.svelte';
 
 	let { children }: { children: Snippet } = $props();
 

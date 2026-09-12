@@ -6,7 +6,7 @@
 	import Button from '$lib/components/organizer/Button.svelte';
 	import Note from '$lib/components/organizer/Note.svelte';
 	import ShareLink from '$lib/components/organizer/ShareLink.svelte';
-	import { formatInstantIn, whatsappHref } from '$lib/components/organizer/words';
+	import { formatInstantIn, invitationText, whatsappHref } from '$lib/components/organizer/words';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
@@ -38,8 +38,9 @@
 			     WhatsApp with nothing in it (see `whatsappOpenHref`). -->
 			<ShareLink
 				{url}
-				shareHref={whatsappHref(collection.recipientName, url)}
+				shareHref={whatsappHref(collection.recipientName, url, collection.occasion)}
 				shareLabel="Send it on WhatsApp"
+				shareText={invitationText(collection.recipientName, collection.occasion, url)}
 			/>
 		</Card>
 

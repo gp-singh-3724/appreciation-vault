@@ -29,6 +29,20 @@
 	 *
 	 * `recipientName` is gone with it: nothing in here composes a sentence any
 	 * more, so nothing in here needs a name.
+	 *
+	 * ── `shareText` IS OPTIONAL, AND THAT IS ALSO THE POINT ──
+	 *
+	 * When it is given, and the browser has one, the device's own share sheet is
+	 * offered first: WhatsApp is where this link goes in India and across the
+	 * diaspora corridors, and it is close to irrelevant in the United States,
+	 * Japan and Korea, where the same message travels by iMessage or SMS.
+	 *
+	 * It is optional rather than required because exactly one caller must not
+	 * have it. The RECIPIENT's own link opens WhatsApp with nothing written in
+	 * it, on purpose — one message to one loved one on the morning of her
+	 * birthday is where a canned sentence is the dark pattern DESIGN.md §13 says
+	 * this product's users feel fastest. Omitting `shareText` there keeps that
+	 * screen exactly as it was: no sheet, no prefill, nothing to proofread.
 	 */
 	import Button from './Button.svelte';
 
@@ -38,13 +52,41 @@
 		shareHref: string;
 		/** What the share button says. Required for the same reason. */
 		shareLabel: string;
+		/**
+		 * The sentence to hand the OS share sheet. Omit on any screen where a
+		 * prefilled message would be wrong — see the note above.
+		 */
+		shareText?: string;
 	}
 
-	let { url, shareHref, shareLabel }: Props = $props();
+	let { url, shareHref, shareLabel, shareText }: Props = $props();
 
 	let copied = $state(false);
 	let copyFailed = $state(false);
 	let timer: ReturnType<typeof setTimeout> | undefined;
+
+	/*
+	 * Resolved after mount, never during SSR: `navigator` does not exist on the
+	 * server, and rendering the button server-side would make it flash away on
+	 * hydration for everyone whose browser has no share sheet.
+	 */
+	let canShare = $state(false);
+	$effect(() => {
+		canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+	});
+
+	async function share() {
+		if (!shareText) return;
+		try {
+			// `text` carries the URL already — `invitationText` ends with it, and
+			// passing `url` as well makes several Android targets paste it twice.
+			await navigator.share({ text: shareText });
+		} catch {
+			// A cancelled sheet throws AbortError, and cancelling is not failing.
+			// The WhatsApp link and the copy button are both still on screen, so
+			// there is nothing to report and nothing to recover.
+		}
+	}
 
 	async function copy() {
 		try {
@@ -66,6 +108,9 @@
 	<p class="url">{url}</p>
 
 	<div class="actions">
+		{#if shareText && canShare}
+			<Button variant="quiet" type="button" onclick={share}>Share it</Button>
+		{/if}
 		<Button variant="quiet" href={shareHref} external>
 			{shareLabel}
 		</Button>

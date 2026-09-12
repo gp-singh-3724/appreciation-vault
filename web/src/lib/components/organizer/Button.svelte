@@ -22,6 +22,15 @@
 		/** Opens in a new tab. Only ever used for the WhatsApp handoff. */
 		external?: boolean;
 		wide?: boolean;
+		/**
+		 * A click handler, for the one control that cannot be a form or a link:
+		 * the OS share sheet, which only exists as a JavaScript call
+		 * (`navigator.share`). Everything else on these screens is a `<form>`
+		 * submit or an `<a>` on purpose, so that it still works with no
+		 * JavaScript — keep it that way. If a new caller wants this, check first
+		 * whether a form would do.
+		 */
+		onclick?: (event: MouseEvent) => void;
 		children: Snippet;
 	}
 
@@ -34,6 +43,7 @@
 		disabled = false,
 		external = false,
 		wide = false,
+		onclick,
 		children
 	}: Props = $props();
 </script>
@@ -49,7 +59,7 @@
 		{@render children()}
 	</a>
 {:else}
-	<button class="control {variant}" class:wide {type} {name} {value} {disabled}>
+	<button class="control {variant}" class:wide {type} {name} {value} {disabled} {onclick}>
 		{@render children()}
 	</button>
 {/if}

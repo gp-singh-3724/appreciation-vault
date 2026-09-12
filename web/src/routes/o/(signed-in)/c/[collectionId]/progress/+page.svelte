@@ -7,7 +7,7 @@
 	import Note from '$lib/components/organizer/Note.svelte';
 	import Roster from '$lib/components/organizer/Roster.svelte';
 	import ShareLink from '$lib/components/organizer/ShareLink.svelte';
-	import { nudgeHref, writtenSentence } from '$lib/components/organizer/words';
+	import { nudgeHref, nudgeText, writtenSentence } from '$lib/components/organizer/words';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
@@ -55,6 +55,7 @@
 				url={nudgeUrl}
 				shareHref={nudgeHref(collection.recipientName, nudgeUrl)}
 				shareLabel="Send the reminder on WhatsApp"
+				shareText={nudgeText(collection.recipientName, nudgeUrl)}
 			/>
 		{:else}
 			<Note>

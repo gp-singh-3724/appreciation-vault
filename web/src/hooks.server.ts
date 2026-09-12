@@ -3,7 +3,7 @@ import { redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit';
 import { paraglideMiddleware } from '$lib/paraglide/server';
 import { cookieMaxAge, cookieName, isLocale } from '$lib/paraglide/runtime';
-import { localeChoice } from '$lib/components/contribute/localeChoice';
+import { localeChoice } from '$lib/components/locale/localeChoice';
 import { THEME_COOKIE, themeFromCookie } from '$lib/theme';
 
 /**

@@ -192,9 +192,18 @@ export function formatInstantIn(iso: string, timezone: string, locale = 'en-GB')
 /* ------------------------------------------------------------------------ */
 
 /**
- * WhatsApp is where the link actually goes, so it gets a first-class
- * affordance rather than a generic share sheet. `api.whatsapp.com/send` opens
- * the app on a phone and WhatsApp Web on a desktop.
+ * WhatsApp gets a first-class affordance because it is where the link actually
+ * goes — in India, and in most of the corridors this product is for.
+ * `api.whatsapp.com/send` opens the app on a phone and WhatsApp Web on a
+ * desktop.
+ *
+ * It is NOT where the link goes everywhere. WhatsApp is close to irrelevant in
+ * the United States, Japan and Korea, where the same message travels by
+ * iMessage or SMS. So the sentence and its destination are now separate things:
+ * `invitationText` / `nudgeText` compose the words, and a caller sends them
+ * either through the WhatsApp deep link or through the operating system's own
+ * share sheet (`navigator.share`, wired in `ShareLink.svelte`). A product that
+ * can only be shared one way is not one that travels.
  *
  * ── THE TWO PREFILLS BELOW ARE FOR THE CONTRIBUTORS, AND ONLY THEM ──
  *
@@ -205,30 +214,50 @@ export function formatInstantIn(iso: string, timezone: string, locale = 'en-GB')
  * default did this by accident.
  */
 
+/** Wrap an already-composed sentence into a WhatsApp deep link. */
+function whatsappSend(text: string): string {
+	return `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+}
+
 /**
  * The contributor invitation. It does NOT carry a deadline countdown or any
  * other urgency device — DESIGN.md §13 rules out "fake deadline urgency on
  * collections", and a real deadline is stated plainly on the page the link
  * opens.
  *
- * KNOWN, DELIBERATELY LEFT: "birthday" is hardcoded although `collection`
- * carries a real `occasion`. It is wrong for a non-birthday collection, and
- * fixing it is occasion copy in two locales rather than a word swap here.
+ * The occasion is no longer hardcoded. Only `birthday` can be created today
+ * (`OCCASIONS` in `/o/new/+page.server.ts`), so the birthday branch is the one
+ * that runs — but the generic branch means the day a second occasion ships,
+ * this sentence is not quietly wrong for it. That is the same two-branch shape
+ * `RecipientHeader.svelte` already uses for the line the contributor reads, and
+ * it deliberately names no occasion it has no copy for rather than guessing one
+ * from an identifier like `retirement_do`.
  */
-export function whatsappHref(recipientName: string, url: string): string {
-	const text =
-		`I am putting together something for ${recipientName}'s birthday — ` +
-		`a few of us writing down one thing we remember. ` +
-		`It takes about two minutes and you do not need an account.\n\n${url}`;
-	return `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+export function invitationText(recipientName: string, occasion: string, url: string): string {
+	const opening =
+		occasion === 'birthday'
+			? `I am putting together something for ${recipientName}'s birthday`
+			: `I am putting together something for ${recipientName}`;
+	return (
+		`${opening} — a few of us writing down one thing we remember. ` +
+		`It takes about two minutes and you do not need an account.\n\n${url}`
+	);
 }
 
 /** A short, plain nudge for people who have not written yet. */
-export function nudgeHref(recipientName: string, url: string): string {
-	const text =
+export function nudgeText(recipientName: string, url: string): string {
+	return (
 		`Still time to write something for ${recipientName} if you would like to. ` +
-		`Two minutes, no account.\n\n${url}`;
-	return `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+		`Two minutes, no account.\n\n${url}`
+	);
+}
+
+export function whatsappHref(recipientName: string, url: string, occasion: string): string {
+	return whatsappSend(invitationText(recipientName, occasion, url));
+}
+
+export function nudgeHref(recipientName: string, url: string): string {
+	return whatsappSend(nudgeText(recipientName, url));
 }
 
 /**
