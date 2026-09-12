@@ -123,7 +123,7 @@ jobs:
 
   # ──────────────────────────────────────────────────────────────────────────
   web:
-    name: web (svelte-check)
+    name: web (svelte-check, tests)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -150,9 +150,24 @@ jobs:
 
       - name: Check
         # Compiles the inlang messages, syncs SvelteKit's generated types, then
-        # type-checks. i18n:compile is part of `check` in package.json, so a
-        # missing Hindi string is a CI failure, not a runtime blank.
+        # type-checks.
+        #
+        # This step does NOT catch a missing translation, though a comment here
+        # claimed it did for some time. Paraglide compiles a catalogue with a key
+        # missing and falls back to the base locale, so deleting
+        # `prompt_showed_up_title` from hi.json — one of the five anchor titles —
+        # passed with 987 files and 0 errors while serving Hindi readers English.
+        # `messages-parity.test.mts` is the gate that actually catches it, and it
+        # runs in the next step.
         run: npm run check
+
+      - name: Test
+        # web/src/**/*.test.mts, through node's own runner. These 150+ tests
+        # existed and ran on nobody's machine but the author's: the Makefile had
+        # `web-test`, and no workflow called it. A test suite outside CI is a
+        # suite that passes until it doesn't.
+        working-directory: .
+        run: make web-test
 
   # ──────────────────────────────────────────────────────────────────────────
   worker:

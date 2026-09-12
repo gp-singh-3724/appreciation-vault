@@ -28,6 +28,14 @@ in their own language under this rule. A mistranslated anchor does not fail loud
 starts quietly admitting the generic praise the anchors exist to defeat, and you cannot see
 that in the corpus.
 
+**The name stays.** Moving agreement onto an object does not mean dropping the person's
+name, and §6.1's own worked example does both at once: *"जब अनन्या ने आपका साथ दिया"*
+carries अनन्या while दिया agrees with साथ. So §5 ("always render the name") and §6.1
+("agree with the object") are not in tension — a restructured line should still name the
+person. Where a shipped string has lost the name, that is a question for the reviewer, not
+a licence. Two such strings exist in Hindi today, both in anchor 2, and are listed in
+`web/src/lib/messages-parity.test.mts`.
+
 Worked examples, one per family:
 
 | Language | The trap | The fix |
