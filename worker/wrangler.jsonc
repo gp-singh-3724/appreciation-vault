@@ -50,7 +50,7 @@
       "vars": {
         // Placeholder until the Supabase project is created. Project ref goes here;
         // the region is Mumbai / ap-south-1 (TECH.md §3.1).
-        "SUPABASE_URL": "https://REPLACE_ME.supabase.co",
+        "SUPABASE_URL": "https://hnrvezotpdojxfyldszz.supabase.co",
         "WORKER_ID": "cf-prod",
         "JOB_BATCH_SIZE": "20",
         "JOB_MAX_BATCHES": "5",

@@ -39,7 +39,7 @@
 			// per-isolate and best effort.
 			//   wrangler kv namespace create AV_RATE_LIMIT
 			"binding": "AV_RATE_LIMIT",
-			"id": "REPLACE_WITH_KV_NAMESPACE_ID_AV_RATE_LIMIT"
+			"id": "352a84923b2646d78574cc6549a36ae3"
 		},
 		{
 			// src/lib/server/idempotency.ts — op-id dedupe for /api/contribute/submit,
@@ -47,7 +47,7 @@
 			// of writing the same message twice.
 			//   wrangler kv namespace create AV_IDEMPOTENCY
 			"binding": "AV_IDEMPOTENCY",
-			"id": "REPLACE_WITH_KV_NAMESPACE_ID_AV_IDEMPOTENCY"
+			"id": "23e2d578f527414fb284c30af2ee4c95"
 		}
 	],
 	"r2_buckets": [

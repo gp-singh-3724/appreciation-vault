@@ -44,3 +44,11 @@ supabase/.branches/
 #   contributor-flow.mp4         <- tools/demo/run-web-demo.sh     (the contributor flow)
 appreciation-vault-tour.mp4
 contributor-flow.mp4
+.next/
+.terraform/
+.venv/
+venv/
+__pycache__/
+.ruff_cache/
+.pytest_cache/
+.turbo/
