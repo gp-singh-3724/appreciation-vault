@@ -1,0 +1,32 @@
+# IF GIT SHOWED THAT THIS FILE CHANGED
+#
+# 1. RUN THE FOLLOWING COMMAND
+#
+# ---
+# git rm --cached '**/*.inlang/.gitignore'
+# ---
+#
+# 2. COMMIT THE CHANGE
+#
+# ---
+# git commit -m "fix: remove tracked .gitignore from inlang project"
+# ---
+#
+# Inlang handles the gitignore itself starting with version ^2.5.
+#
+# everything is ignored except settings.json
+*
+!settings.json
+# …AND paraglide.config.js, which is NOT inlang's to regenerate.
+#
+# It is the single declaration of the locale-resolution strategy (cookie →
+# preferredLanguage → baseLocale, cookie name `av_locale`) that BOTH the CLI in
+# `package.json`'s `i18n:compile` and `paraglideVitePlugin()` load from this
+# directory. Left ignored, it never gets committed, and the next clone — and CI
+# — compiles `PARAGLIDE_LOCALE` / `globalVariable` instead, which is precisely
+# the "nobody can reach hi.json" bug the file exists to close, reopened
+# invisibly because the tree being checked is not the tree being served.
+#
+# Once it is tracked, gitignore no longer applies to it, so a regenerated
+# .gitignore that drops this line cannot take it back out.
+!paraglide.config.js
